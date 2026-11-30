@@ -1,0 +1,181 @@
+// An account is one person at one platform: a user entry in the kubeconfig,
+// named after the person, and its tokens in airo's cache. Each of the
+// account's tenants is a context of that user, and an account without a
+// tenant, such as a platform admin's, has a context of its own name.
+package login
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"unicode"
+
+	"k8s.io/apimachinery/pkg/runtime"
+	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
+)
+
+// lastContextExtension on a user entry names the context the account was
+// last in, so switching to the account returns there.
+const lastContextExtension = "airohq.dev/last-context"
+
+// accountName reads who signed in from an ID token: the email address, or
+// the issuer's user ID when the token carries none.
+func accountName(idToken string) (string, error) {
+	c, err := readClaims(idToken)
+	switch {
+	case err != nil:
+		return "", err
+	case printable(c.Email):
+		return c.Email, nil
+	case printable(c.Sub):
+		return c.Sub, nil
+	}
+	return "", errors.New("the ID token names no email or user that can be shown")
+}
+
+// printable reports whether a name from the issuer is safe to print in a
+// terminal: not empty, and without control characters.
+func printable(name string) bool {
+	return name != "" && !strings.ContainsFunc(name, unicode.IsControl)
+}
+
+// idClaims are the ID token's claims that say who signed in. sub is the
+// issuer's user ID, which never changes.
+type idClaims struct {
+	Email string `json:"email"`
+	Sub   string `json:"sub"`
+}
+
+func readClaims(idToken string) (idClaims, error) {
+	var c idClaims
+	parts := strings.Split(idToken, ".")
+	if len(parts) != 3 {
+		return c, errors.New("the ID token is not a JWT")
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return c, fmt.Errorf("read the ID token: %w", err)
+	}
+	if err := json.Unmarshal(payload, &c); err != nil {
+		return c, fmt.Errorf("read the ID token: %w", err)
+	}
+	return c, nil
+}
+
+// accounts returns the kubeconfig's users that sign in through the
+// platform and have a context, sorted.
+func accounts(cfg *clientcmdapi.Config) []string {
+	var names []string
+	for _, c := range cfg.Contexts {
+		if _, err := oidcFrom(cfg.AuthInfos[c.AuthInfo]); err == nil && !slices.Contains(names, c.AuthInfo) {
+			names = append(names, c.AuthInfo)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// contextsOf returns the names of the account's contexts, sorted.
+func contextsOf(cfg *clientcmdapi.Config, account string) []string {
+	var names []string
+	for _, name := range slices.Sorted(maps.Keys(cfg.Contexts)) {
+		if cfg.Contexts[name].AuthInfo == account {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// accountContext returns the context to use for the account: the one it was
+// last in, else its context without a tenant, else its first.
+func accountContext(cfg *clientcmdapi.Config, account string) (string, error) {
+	names := contextsOf(cfg, account)
+	if _, err := oidcFrom(cfg.AuthInfos[account]); err != nil || len(names) == 0 {
+		if all := accounts(cfg); len(all) > 0 {
+			return "", fmt.Errorf("no account %q: your accounts are %s", account, strings.Join(all, ", "))
+		}
+		return "", fmt.Errorf("no account %q: sign in with airo login", account)
+	}
+	if last := lastContext(cfg.AuthInfos[account]); slices.Contains(names, last) {
+		return last, nil
+	}
+	for _, name := range names {
+		if cfg.Contexts[name].Extensions[tenantExtension] == nil {
+			return name, nil
+		}
+	}
+	return names[0], nil
+}
+
+func lastContext(user *clientcmdapi.AuthInfo) string {
+	raw, ok := user.Extensions[lastContextExtension].(*runtime.Unknown)
+	var name string
+	if !ok || json.Unmarshal(raw.Raw, &name) != nil {
+		return ""
+	}
+	return name
+}
+
+// makeCurrent makes the context current and remembers it as its account's
+// last one.
+func makeCurrent(cfg *clientcmdapi.Config, name string) {
+	cfg.CurrentContext = name
+	user := cfg.AuthInfos[cfg.Contexts[name].AuthInfo]
+	if user == nil {
+		return
+	}
+	if user.Extensions == nil {
+		user.Extensions = make(map[string]runtime.Object)
+	}
+	data, _ := json.Marshal(name)
+	user.Extensions[lastContextExtension] = &runtime.Unknown{Raw: data}
+}
+
+// newContextName names a new context of the account: the tenant's name, or
+// the account's for a context without a tenant. When another account holds
+// that name, the account's name is added, as in acme@erno@example.com.
+func newContextName(cfg *clientcmdapi.Config, account, tenant string) string {
+	name := tenant
+	if name == "" {
+		name = account
+	} else if cfg.Contexts[name] != nil {
+		name = tenant + "@" + account
+	}
+	return name
+}
+
+// noTenantContext returns the account's context without a tenant, made
+// from source when the account has none.
+func noTenantContext(cfg *clientcmdapi.Config, source *clientcmdapi.Context) (string, error) {
+	for _, name := range contextsOf(cfg, source.AuthInfo) {
+		if c := cfg.Contexts[name]; c.Cluster == source.Cluster && c.Extensions[tenantExtension] == nil {
+			return name, nil
+		}
+	}
+	name := newContextName(cfg, source.AuthInfo, "")
+	if cfg.Contexts[name] != nil {
+		return "", fmt.Errorf("the kubeconfig already has a context named %q that is not this account's", name)
+	}
+	c := source.DeepCopy()
+	delete(c.Extensions, tenantExtension)
+	c.Namespace = ""
+	cfg.Contexts[name] = c
+	return name, nil
+}
+
+// otherAccountWith returns another account that has a context for tenant.
+func otherAccountWith(cfg *clientcmdapi.Config, account, tenant string) string {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Contexts)) {
+		c := cfg.Contexts[name]
+		if saved, err := storedTenant(c); err == nil && saved == tenant && c.AuthInfo != account {
+			if _, err := oidcFrom(cfg.AuthInfos[c.AuthInfo]); err == nil {
+				return c.AuthInfo
+			}
+		}
+	}
+	return ""
+}

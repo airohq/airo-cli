@@ -58,7 +58,35 @@ func (o oidc) token(ctx context.Context, prompt io.Writer) (string, time.Time, e
 	if err != nil {
 		return "", time.Time{}, err
 	}
+	if err := o.sameAccount(token.IDToken, cached.IDToken); err != nil {
+		return "", time.Time{}, err
+	}
 	return token.IDToken, exp, save(path, token)
+}
+
+// sameAccount refuses a new sign-in by someone else than this account's,
+// such as the person's other account still signed in in the browser. It
+// compares the issuer's user ID with the cached tokens', and without them
+// the account name with the session, which airo login names after it.
+func (o oidc) sameAccount(idToken, cachedIDToken string) error {
+	now, err := readClaims(idToken)
+	if err != nil {
+		return nil
+	}
+	who, _ := accountName(idToken)
+	want := ""
+	if before, err := readClaims(cachedIDToken); err == nil && before.Sub != "" {
+		if now.Sub == before.Sub {
+			return nil
+		}
+		want, _ = accountName(cachedIDToken)
+	} else if o.session != "" && who != o.session {
+		want = o.session
+	}
+	if want == "" {
+		return nil
+	}
+	return fmt.Errorf("signed in as %s, but these tokens are for %s: sign in again as %s, for example in a private browser window", who, want, want)
 }
 
 // authenticate leaves the sign-in cache untouched until the caller has
@@ -146,8 +174,9 @@ func (o oidc) config(ctx context.Context) (*oauth2.Config, error) {
 			TokenURL:      doc.TokenURL,
 			AuthStyle:     oauth2.AuthStyleInParams,
 		},
-		// offline_access asks for the refresh token.
-		Scopes: []string{"openid", "offline_access"},
+		// offline_access asks for the refresh token, and email for the
+		// address that names the account.
+		Scopes: []string{"openid", "offline_access", "email"},
 	}, nil
 }
 

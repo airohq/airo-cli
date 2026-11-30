@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -162,6 +163,11 @@ func TestStatusAndWhoami(t *testing.T) {
 			}
 			want := map[string]string{"User": tt.user, "Tenant": tt.tenant}
 			if tt.args[0] == "status" {
+				// The account is the kubeconfig user of the context.
+				want["Account"] = "customer"
+				if slices.Contains(tt.args, "admin") {
+					want["Account"] = "admin"
+				}
 				want["Project"], want["Connection"] = tt.project, "Connected"
 				want["Server"] = server.URL
 				if tt.server != "" {
@@ -218,7 +224,7 @@ func TestIdentityFailures(t *testing.T) {
 					continue
 				}
 				want := map[string]string{
-					"User": "unknown", "Tenant": "none", "Project": "acme-web",
+					"Account": "customer", "User": "unknown", "Tenant": "none", "Project": "acme-web",
 					"Server": server.URL, "Connection": "Unverified",
 				}
 				if got := outputFields(t, output); !reflect.DeepEqual(got, want) {

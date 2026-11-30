@@ -82,8 +82,8 @@ func TestSwitchProjectAndBack(t *testing.T) {
 	}
 }
 
-// --context switches that context's project and remembers its own previous
-// one, and the current context stays as it is.
+// --account switches that account's project and remembers its own previous
+// one, and the current account stays as it is.
 func TestSwitchProjectOfAnotherContext(t *testing.T) {
 	access, storeFor, _ := projectFixture(t)
 	list := projectsOf("customer-default", "customer-web")
@@ -91,7 +91,7 @@ func TestSwitchProjectOfAnotherContext(t *testing.T) {
 	if err := switchProject(context.Background(), &out, access, "customer", storeFor, list, "customer-web", nil, ""); err != nil {
 		t.Fatal(err)
 	}
-	if want := "Switched to project customer-web\n  context: customer\n"; out.String() != want {
+	if want := "Switched to project customer-web\n  account: customer\n"; out.String() != want {
 		t.Errorf("the output is %q, want %q", out.String(), want)
 	}
 	if got := projectOf(t, access, "customer"); got != "customer-web" {

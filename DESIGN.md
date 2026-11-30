@@ -73,7 +73,7 @@ in an Agent, is not a kind in the cluster.
   api-resources`, and the `Aliases:` of the command's help, which asks the
   cluster quietly as a completion does. The root's help asks nothing.
 - **Hard-code a short form only for what is no kind**, such as `ctx` for
-  `airo context`.
+  the hidden `airo context`.
 - **A noun without a known short form has none.**
 - **The README and the help use the long form**, and name the short one
   once.
@@ -140,13 +140,24 @@ tunnel 3000` serves a local port. A bare `airo agent` shows its resource command
   the shortest form does something useful.
 - **A flag is named for what the person gets**, such as `--public` and
   `--no-auth`. The README names the field it sets.
-- **Name the working scope with `--tenant` and `--project`.** A tenant
-  selection belongs to one platform and sign-in. Each tenant remembers its
-  project as the namespace of its kubeconfig context. Resource commands
-  accept either override for one invocation. The cluster decides access.
-- **Switch persistently with `airo tenant NAME` or `airo project NAME`.**
-  Login stores explicit choices. On a first login, resolve a sole membership
-  automatically and ask when several are available. Scripts pass `--tenant`.
+- **People see account, tenant and project, never kubeconfig words.** An
+  account is who signed in: a kubeconfig user, named after the token's
+  email. A tenant is a context of that user, and a project is its namespace.
+  Help, the README and output use only the three words. kubectl's
+  `--context`, `--cluster`, `--namespace` and `--user` keep working but are
+  hidden, and `--user` and `--namespace` are `--account` and `--project`.
+- **Name the working scope with `--account`, `--tenant` and `--project`.**
+  Each overrides the saved choice for one invocation. The cluster decides
+  access.
+- **Switch persistently with `airo account NAME`, `airo tenant NAME` or
+  `airo project NAME`.** Each switches one thing: `airo tenant` stays in the
+  current account and never changes it implicitly. Each account remembers
+  its last tenant, and each tenant its project.
+- **`airo login` adds whoever confirms in the browser** and never replaces
+  another account. It writes a context for each tenant the account belongs
+  to and removes those it has left. With one tenant it selects it, with
+  several it asks, and scripts pass `--tenant`. An account without tenants,
+  such as a platform admin's, works without one.
 - **Use `--name` when a flag names the command's own resource.** For example,
   `airo tenant --name phasi` selects the tenant named `phasi`.
 - **When a flag refers to another resource by name, use the target resource's

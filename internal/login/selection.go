@@ -1,14 +1,12 @@
-// Tenant contexts share the cluster and user of a sign-in. The namespace on
+// Tenant contexts share the cluster and user of an account. The namespace on
 // each context is that tenant's remembered project.
 package login
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"maps"
-	"net/url"
-	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -41,20 +39,24 @@ func storedTenant(c *clientcmdapi.Context) (string, error) {
 	return name, nil
 }
 
-// tenantContext finds or prepares the context in memory. Only commands that
-// persist a selection write this config back. A new tenant context is named
-// after the tenant; airo login --context gives one another name.
+// tenantContext finds or prepares, in memory, the context for the tenant in
+// the account of the context base. Only commands that persist a selection
+// write this config back.
 func tenantContext(cfg *clientcmdapi.Config, base, tenant string) (string, bool, error) {
+	source := cfg.Contexts[base]
+	if source == nil {
+		return "", false, fmt.Errorf("select an account with airo login")
+	}
+	return contextFor(cfg, source, tenant)
+}
+
+// contextFor finds or prepares the context for the tenant in the account
+// and at the platform of source.
+func contextFor(cfg *clientcmdapi.Config, source *clientcmdapi.Context, tenant string) (string, bool, error) {
 	if problems := validation.IsDNS1123Subdomain(tenant); len(problems) > 0 {
 		return "", false, fmt.Errorf("invalid tenant %q: %s", tenant, strings.Join(problems, ", "))
 	}
-	source := cfg.Contexts[base]
-	if source == nil {
-		return "", false, fmt.Errorf("select a sign-in with airo login")
-	}
-	// The base first, for a context named with --context, then by name, so
-	// one kubeconfig always gives the same answer.
-	for _, name := range append([]string{base}, slices.Sorted(maps.Keys(cfg.Contexts))...) {
+	for _, name := range contextsOf(cfg, source.AuthInfo) {
 		if !sameSignIn(cfg.Contexts[name], source) {
 			continue
 		}
@@ -66,12 +68,10 @@ func tenantContext(cfg *clientcmdapi.Config, base, tenant string) (string, bool,
 			return name, false, nil
 		}
 	}
-	name := tenant
-	if c := cfg.Contexts[name]; c != nil && (!sameSignIn(c, source) || c.Extensions[tenantExtension] != nil) {
-		return "", false, fmt.Errorf("the kubeconfig already has a context named %q for another sign-in: keep tenant %s in a context of another name with airo login --context NAME --tenant %s", name, tenant, tenant)
+	name := newContextName(cfg, source.AuthInfo, tenant)
+	if cfg.Contexts[name] != nil {
+		return "", false, fmt.Errorf("the kubeconfig already has a context named %q that is not tenant %s of %s", name, tenant, source.AuthInfo)
 	}
-	// A context of this sign-in without a tenant, such as its first, now
-	// holds the tenant.
 	c := source.DeepCopy()
 	c.Namespace = tenant + defaultProjectSuffix
 	setTenant(c, tenant)
@@ -79,12 +79,7 @@ func tenantContext(cfg *clientcmdapi.Config, base, tenant string) (string, bool,
 	return name, true, nil
 }
 
-// legacyContextName is the name earlier releases gave a tenant's context.
-func legacyContextName(c *clientcmdapi.Context, tenant string) string {
-	return url.PathEscape(c.Cluster) + "/" + url.PathEscape(c.AuthInfo) + "/" + tenant
-}
-
-// sameSignIn reports whether a context is the same person at the same
+// sameSignIn reports whether a context is the same account at the same
 // platform as source.
 func sameSignIn(c, source *clientcmdapi.Context) bool {
 	return c != nil && c.Cluster == source.Cluster && c.AuthInfo == source.AuthInfo
@@ -159,7 +154,7 @@ func (s *Selection) Resolve(cmd *cobra.Command, args []string, flags *genericcli
 		top = top.Parent()
 	}
 	switch top.Name() {
-	case "login", "credential", "context", "options", "version", "help", "completion", "__complete", "__completeNoDesc":
+	case "login", "logout", "account", "credential", "context", "options", "version", "help", "completion", "__complete", "__completeNoDesc":
 		return nil
 	}
 	// These nouns print usage without contacting the platform.
@@ -173,7 +168,7 @@ func (s *Selection) Resolve(cmd *cobra.Command, args []string, flags *genericcli
 		return nil
 	}
 	cfg, base, created, explicit, err := s.fromKubeconfig(flags)
-	if err != nil || s.Tenant == "" {
+	if err != nil {
 		return err
 	}
 	switch top.Name() {
@@ -181,14 +176,20 @@ func (s *Selection) Resolve(cmd *cobra.Command, args []string, flags *genericcli
 		// Tenant and project operations can run before the first project exists.
 		return nil
 	}
-	if created && *flags.Namespace == "" {
+	if created {
+		// The account has no context for the tenant: it may be another
+		// account's.
 		c, err := selectionClient(flags)
 		if err != nil {
 			return err
 		}
-		s.project, err = firstProject(cmd.Context(), c, s.Tenant, cfg.Contexts[base], s.project)
-		if err != nil {
-			return err
+		if err := checkTenant(cmd.Context(), c, s.Tenant); err != nil {
+			return tenantAccessError(cfg, cfg.Contexts[base].AuthInfo, s.Tenant, err)
+		}
+		if *flags.Namespace == "" {
+			if s.project, err = firstProject(cmd.Context(), c, s.Tenant, s.project); err != nil {
+				return err
+			}
 		}
 	}
 	if top.Name() == "status" {
@@ -201,9 +202,15 @@ func (s *Selection) Resolve(cmd *cobra.Command, args []string, flags *genericcli
 		}
 		return nil
 	}
-	*flags.Namespace = s.project
+	if s.Tenant != "" {
+		*flags.Namespace = s.project
+	}
 	if cmd == cmd.Root() {
 		namespaced, err := generic.Namespaced(flags, args[0])
+		if err != nil && s.Tenant == "" {
+			// The command says what is wrong with its arguments.
+			return nil
+		}
 		if err != nil || !namespaced {
 			return err
 		}
@@ -215,12 +222,15 @@ func (s *Selection) Resolve(cmd *cobra.Command, args []string, flags *genericcli
 	return s.CheckProject(cmd.Context(), flags)
 }
 
-// fromKubeconfig chooses the sign-in's context, tenant and project from the
+// fromKubeconfig chooses the account's context, tenant and project from the
 // kubeconfig alone. It leaves the tenant empty when none is selected, and
 // reports whether the tenant's context is new and whether --tenant chose it.
 func (s *Selection) fromKubeconfig(flags *genericclioptions.ConfigFlags) (cfg *clientcmdapi.Config, base string, created, explicit bool, err error) {
 	cfg, err = flags.ToRawKubeConfigLoader().ConfigAccess().GetStartingConfig()
 	if err != nil {
+		return nil, "", false, false, err
+	}
+	if err := selectAccount(cfg, flags); err != nil {
 		return nil, "", false, false, err
 	}
 	base = selectedContext(cfg, flags)
@@ -258,10 +268,55 @@ func (s *Selection) CompletionScope(flags *genericclioptions.ConfigFlags) error 
 	return nil
 }
 
+// selectAccount turns --account, which is kubectl's --user, into the
+// context to use: the account's last one. kubectl's meaning, this context
+// with another user, is not airo's.
+func selectAccount(cfg *clientcmdapi.Config, flags *genericclioptions.ConfigFlags) error {
+	account := *flags.AuthInfoName
+	if account == "" {
+		return nil
+	}
+	name, err := accountContext(cfg, account)
+	if err != nil {
+		return err
+	}
+	if *flags.Context != "" && cfg.Contexts[*flags.Context] != nil && cfg.Contexts[*flags.Context].AuthInfo != account {
+		return fmt.Errorf("choose one account: got %s and the context %s of %s", account, *flags.Context, cfg.Contexts[*flags.Context].AuthInfo)
+	}
+	if *flags.Context == "" {
+		*flags.Context = name
+	}
+	*flags.AuthInfoName = ""
+	return nil
+}
+
+// tenantAccessError explains a tenant the account cannot read when another
+// of the person's accounts has it.
+func tenantAccessError(cfg *clientcmdapi.Config, account, tenant string, err error) error {
+	if apierrors.IsForbidden(err) || apierrors.IsNotFound(err) {
+		if other := otherAccountWith(cfg, account, tenant); other != "" {
+			return fmt.Errorf("tenant %s is in your account %s, not %s: add --account %s", tenant, other, account, other)
+		}
+	}
+	return err
+}
+
 // CheckProject verifies the effective namespace before a project-scoped operation.
 func (s *Selection) CheckProject(ctx context.Context, flags *genericclioptions.ConfigFlags) error {
 	if s.Tenant == "" {
-		return nil
+		// An account without a tenant, such as a platform admin's, names
+		// one for each command that works in a project.
+		if *flags.Namespace != "" {
+			return nil
+		}
+		cfg, err := flags.ToRawKubeConfigLoader().RawConfig()
+		if err != nil {
+			return err
+		}
+		if c := cfg.Contexts[selectedContext(&cfg, flags)]; c != nil && c.Namespace != "" {
+			return nil
+		}
+		return errors.New("no tenant selected: choose one with --tenant NAME or airo tenant NAME")
 	}
 	if s.project == "" {
 		return fmt.Errorf("tenant %s has no project selected: choose one with airo project", s.Tenant)
@@ -283,16 +338,16 @@ func selectionClient(flags *genericclioptions.ConfigFlags) (dynamic.Interface, e
 
 // selectTenant verifies the tenant and project before saving either. A missing
 // remembered project leaves tenant-level operations available.
-func selectTenant(ctx context.Context, cfg *clientcmdapi.Config, base, tenant, project string, rc *rest.Config) error {
-	name, created, err := tenantContext(cfg, base, tenant)
-	if err != nil {
-		return err
-	}
+func selectTenant(ctx context.Context, cfg *clientcmdapi.Config, source *clientcmdapi.Context, tenant, project string, rc *rest.Config) error {
 	c, err := dynamic.NewForConfig(rc)
 	if err != nil {
 		return err
 	}
 	if err := checkTenant(ctx, c, tenant); err != nil {
+		return tenantAccessError(cfg, source.AuthInfo, tenant, err)
+	}
+	name, _, err := contextFor(cfg, source, tenant)
+	if err != nil {
 		return err
 	}
 	kctx := cfg.Contexts[name]
@@ -302,35 +357,26 @@ func selectTenant(ctx context.Context, cfg *clientcmdapi.Config, base, tenant, p
 		}
 		kctx.Namespace = project
 	} else {
-		var previous *clientcmdapi.Context
-		if created {
-			previous = cfg.Contexts[base]
-		}
-		kctx.Namespace, err = firstProject(ctx, c, tenant, previous, kctx.Namespace)
+		kctx.Namespace, err = firstProject(ctx, c, tenant, kctx.Namespace)
 		if err != nil {
 			return err
 		}
 	}
-	cfg.CurrentContext = name
+	makeCurrent(cfg, name)
 	return nil
 }
 
-// Use an existing sign-in's project when first adopting tenant contexts.
-func firstProject(ctx context.Context, c dynamic.Interface, tenant string, previous *clientcmdapi.Context, project string) (string, error) {
-	candidates := []string{project}
-	if previous != nil && previous.Extensions[tenantExtension] == nil && previous.Namespace != "" && previous.Namespace != project {
-		candidates = append([]string{previous.Namespace}, candidates...)
+// firstProject returns the project when it is the tenant's and readable,
+// else none.
+func firstProject(ctx context.Context, c dynamic.Interface, tenant, project string) (string, error) {
+	ok, err := hasProject(ctx, c, tenant, project)
+	if err != nil && !apierrors.IsForbidden(err) {
+		return "", err
 	}
-	for _, candidate := range candidates {
-		ok, err := hasProject(ctx, c, tenant, candidate)
-		if err != nil && !apierrors.IsForbidden(err) {
-			return "", err
-		}
-		if ok {
-			return candidate, nil
-		}
+	if !ok {
+		return "", nil
 	}
-	return "", nil
+	return project, nil
 }
 
 // configEdit keeps the original snapshot for client-go's locked diff/write.

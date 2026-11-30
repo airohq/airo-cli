@@ -90,8 +90,14 @@ func status(ctx context.Context, out io.Writer, flags *genericclioptions.ConfigF
 			project = "none"
 		}
 	}
-	_, err = fmt.Fprintf(out, "User:        %s\nTenant:      %s\nProject:     %s\nServer:      %s\nConnection:  %s\n",
-		username, tenant, project, cfg.Host, connection)
+	account := "none"
+	if raw, err := loader.RawConfig(); err == nil {
+		if c := raw.Contexts[selectedContext(&raw, flags)]; c != nil {
+			account = c.AuthInfo
+		}
+	}
+	_, err = fmt.Fprintf(out, "Account:     %s\nUser:        %s\nTenant:      %s\nProject:     %s\nServer:      %s\nConnection:  %s\n",
+		account, username, tenant, project, cfg.Host, connection)
 	return errors.Join(checkErr, err)
 }
 
@@ -104,7 +110,7 @@ func identityLoader(flags *genericclioptions.ConfigFlags) (clientcmd.ClientConfi
 		return nil, err
 	}
 	if raw.CurrentContext == "" && *flags.Context == "" && *flags.APIServer == "" {
-		return nil, errors.New("no sign-in selected: sign in with airo login")
+		return nil, errors.New("no account selected: sign in with airo login")
 	}
 	return loader, nil
 }

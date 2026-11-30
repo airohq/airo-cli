@@ -58,7 +58,7 @@ func NewTenantCommand(flags *genericclioptions.ConfigFlags, selection *Selection
 			if err != nil {
 				return err
 			}
-			if err := selectTenant(cmd.Context(), cfg, base, args[0], *flags.Namespace, rc); err != nil {
+			if err := selectTenant(cmd.Context(), cfg, cfg.Contexts[base], args[0], *flags.Namespace, rc); err != nil {
 				return err
 			}
 			if err := edit.save(cfg); err != nil {

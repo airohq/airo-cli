@@ -35,6 +35,7 @@ airo agent describe <Tab>   # the agents of the current project
 airo chat --agent <Tab>     # the same, for a flag
 airo --project <Tab>        # the projects of the current tenant
 airo tenant <Tab>           # your tenants
+airo account <Tab>          # your accounts, from the kubeconfig
 airo configmaps get <Tab>   # names of any kind
 airo session view <Tab>     # your sessions, newest first, with the first prompt
 airo agent skill remove --agent reviewer <Tab>   # the agent's skills
@@ -83,27 +84,36 @@ airo login                       # sign in again, for example after a new role
 ```text
 Open https://login.example.com/activate?user_code=ABCD-EFGH
 and confirm the code ABCD-EFGH
-Signed in as auth0:abc123
+Signed in as anna@example.com
 Tenant:  acme
 Project: acme-default
-Context: acme
   groups:    customer:acme
 ```
 
-**Each of your tenants gets a context named after it**, such as `acme`,
-and each context remembers its tenant's project. With more than one tenant,
-`airo login` asks which one to make current, with the last one marked. In
-scripts, use `airo login --tenant NAME`; without a terminal, a later login
-keeps the last tenant. Every `airo login` writes the contexts again: a new
-tenant gets one, and a tenant you can no longer read loses its context.
-`airo login --context NAME` instead keeps only the selected tenant, in the
-context `NAME`, for example to sign in as a second person. A platform admin
-without tenant memberships gets the context `airo` and selects a tenant with
-`airo tenant NAME`.
+You work as an **account**, in a **tenant**, in a **project**:
 
-Airo keeps tokens in your cache directory and refreshes them. The tenants'
-contexts share those credentials. Keep `airo` on your `PATH` so kubectl can
-run the credential plugin. Use `KUBECONFIG` or `--kubeconfig` to select a file.
+| | Is | Switch for later commands | For one command |
+| --- | --- | --- | --- |
+| Account | Who you signed in as, such as your company or personal email | `airo account NAME` | `--account` |
+| Tenant | Where you work: your organization on the platform | `airo tenant NAME` | `--tenant` |
+| Project | Which project of the tenant | `airo project NAME` | `--project` |
+
+**Whoever confirms the sign-in in the browser is the account.** Signing in
+again as a known account refreshes it, and as someone else adds a second
+account next to the first. The browser remembers who signed in last, so use
+a private window to sign in as another person. `airo login --account NAME`
+signs in again as that account only, and refuses anyone else.
+
+**Each tenant your account belongs to is added**, and each remembers its
+project. With several, `airo login` asks which one to work in, with the last
+one marked. In scripts, use `airo login --tenant NAME`; without a terminal, a
+later login keeps the last tenant. Each login writes the account's tenants
+again: a new tenant is added, and one the account has left is removed.
+
+Airo keeps each account's tokens in your cache directory and refreshes them.
+Keep `airo` on your `PATH` so kubectl can run the credential plugin. Use
+`KUBECONFIG` or `--kubeconfig` to select a file. `airo logout` removes the
+current account, its tokens and its tenants from this machine.
 
 | Flag | The first sign-in's value |
 | --- | --- |
@@ -112,13 +122,13 @@ run the credential plugin. Use `KUBECONFIG` or `--kubeconfig` to select a file.
 | `--issuer` | The OIDC issuer's URL |
 | `--client-id` | The OIDC client ID |
 
-## Working across tenants
+## Working across tenants and accounts
 
 ```sh
 airo tenant list                          # find accessible tenants
 airo tenant acme                          # switch and restore its project
 airo project acme-web                     # remember this project for Acme
-airo tenant beta                          # switch using the same sign-in
+airo tenant beta                          # switch within the same account
 airo agent list --tenant acme             # use acme-web for this invocation
 airo agent list --tenant beta --project beta-api
 airo status                               # show the saved working selection
@@ -127,8 +137,7 @@ airo status                               # show the saved working selection
 `airo tenant NAME` and `airo project NAME` change where subsequent Airo
 and kubectl commands run, including in other terminals sharing the kubeconfig.
 On a first visit, the tenant starts in its accessible `<tenant>-default`
-project, or keeps an accessible project from an older sign-in for that tenant.
-If the tenant has no default or its remembered project is gone,
+project. If the tenant has no default or its remembered project is gone,
 choose one with `airo project`. You can list or create projects before choosing one.
 
 For a single resource operation, `--tenant` uses that tenant's remembered
@@ -137,11 +146,30 @@ For a cluster-wide list, use `-A` on its own. Airo checks project ownership
 using the platform's tenant label. The cluster
 authorizes every request as your signed-in identity.
 
+**`airo account` switches who your commands run as**, and returns to the
+tenant and project you last used as that account. `airo tenant` always
+switches within the current account; a tenant that another of your accounts
+belongs to says so:
+
+```sh
+airo account                              # choose from a picker
+airo account erno@example.com             # switch, back to its last tenant
+airo account list                         # your accounts and their tenants
+airo tenant gamma --account bob@example.com   # switch both at once
+airo agent list --account bob@example.com     # one command as another account
+airo logout bob@example.com               # remove an account from this machine
+```
+
+**An account without a tenant, such as a platform admin's, works across the
+cluster.** A command that works in a project then needs `--tenant` or
+`--project`, or a tenant chosen with `airo tenant NAME`. A later `airo login`
+returns to the tenant the admin last chose.
+
 ## Project
 
 **`airo project` switches the project your commands work in**, for every
 later command of `airo` and `kubectl`. A project is a namespace of the
-platform, and the switch sets the namespace of your kubeconfig's context.
+platform, and each tenant remembers the project you last switched to.
 
 ```sh
 airo project             # choose from a picker
@@ -161,8 +189,8 @@ acme-web       Active   2d
 | Command | What happens |
 | --- | --- |
 | `airo project` | Shows an inline list with the current project selected. Use the arrow keys or type to filter, Enter to choose, and Esc to cancel. Plain terminals show numbered choices. Where nobody can answer, such as in a script, it stops and lists the names |
-| `airo project NAME` | Makes that project the context's namespace. The name must be one of your projects |
-| `airo project -` | Switches to the project you last switched away from in this context, so twice brings you back. `airo` keeps its name in your cache directory |
+| `airo project NAME` | Makes that project the tenant's current one. The name must be one of your projects |
+| `airo project -` | Switches to the project you last switched away from in this tenant, so twice brings you back. `airo` keeps its name in your cache directory |
 | `airo project list` | Lists accessible projects in the selected tenant with the cluster's columns. Use `airo status` to see the current project |
 | `airo project create NAME` | Creates the project, and returns when the platform lists it, so `airo project NAME` takes it. It does not switch to it |
 | `airo project delete NAME` | Deletes the project and everything in it. If your commands work in it, they switch to the project you were in before, as `airo project -`, or else to your default project, as `airo login` chooses it |
@@ -192,6 +220,7 @@ airo status --project acme-web    # inspect another project
 ```
 
 ```text
+Account:     anna@example.com
 User:        auth0:abc123
 Tenant:      acme
 Project:     acme-default
@@ -199,8 +228,9 @@ Server:      https://api.example.com:6443
 Connection:  Connected
 ```
 
-Status prints the selected tenant and project, server, and result of the
-identity check. Older sign-ins show `none` for tenant until you select one.
+Status prints the account, the platform's user ID for it, the selected tenant
+and project, the server, and the result of the identity check. An account
+without a tenant shows `none`.
 A failed check reports an unverified connection and exits
 nonzero. Use `airo project list` to see the accessible projects.
 
