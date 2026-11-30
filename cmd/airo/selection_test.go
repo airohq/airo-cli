@@ -37,6 +37,8 @@ func TestTenantProjectsAcrossInvocations(t *testing.T) {
 		switch {
 		case r.URL.Path == "/apis/authentication.k8s.io/v1/selfsubjectreviews":
 			io.WriteString(w, `{"apiVersion":"authentication.k8s.io/v1","kind":"SelfSubjectReview","status":{"userInfo":{"username":"user","groups":["customer:acme","customer:beta"]}}}`)
+		case r.URL.Path == "/apis/capsule.clastix.io/v1beta2/tenants":
+			io.WriteString(w, `{"apiVersion":"capsule.clastix.io/v1beta2","kind":"TenantList","items":[{"metadata":{"name":"new"}},{"metadata":{"name":"acme"}},{"metadata":{"name":"beta"}}]}`)
 		case strings.HasPrefix(r.URL.Path, "/apis/capsule.clastix.io/v1beta2/tenants/"):
 			fmt.Fprintf(w, `{"apiVersion":"capsule.clastix.io/v1beta2","kind":"Tenant","metadata":{"name":%q}}`, path.Base(r.URL.Path))
 		case r.URL.Path == "/api/v1/namespaces" && r.Method == "POST":
@@ -58,7 +60,7 @@ func TestTenantProjectsAcrossInvocations(t *testing.T) {
 			items := []map[string]any{}
 			for name, tname := range projects {
 				if tenant == tname {
-					items = append(items, map[string]any{"metadata": map[string]any{"name": name}})
+					items = append(items, map[string]any{"metadata": map[string]any{"name": name, "labels": map[string]string{owner: tname}}})
 				}
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{"apiVersion": "v1", "kind": "NamespaceList", "items": items})
@@ -111,7 +113,7 @@ func TestTenantProjectsAcrossInvocations(t *testing.T) {
 		{"agent list --tenant acme --project acme-web -o name", "acme-web-agent", false, false},
 		{"tenant acme --project acme-web", "Project: acme-web", true, false},
 		{"tenant beta", "Project: beta-default", true, false},
-		{"project beta-api", "Switched to project beta-api", true, false},
+		{"project beta-api", "Account: customer\nTenant:  beta\nProject: beta-api\n", true, false},
 		{"tenant acme", "Project: acme-web", true, false},
 		{"status --tenant beta", "Project:     beta-api", false, false},
 		{"status", "Tenant:      acme", false, false},
@@ -134,7 +136,17 @@ func TestTenantProjectsAcrossInvocations(t *testing.T) {
 		{"agent skills search", "give the words to search for", false, true},
 		{"create --dry-run=client --validate=false -o name -f " + nsFile, "namespace/demo", false, false},
 		{"create --dry-run=client --validate=false -f " + agentFile, "has no project selected", false, true},
-		{"project new-first", "Switched to project new-first", true, false},
+		{"project new-first", "Project: new-first", true, false},
+		{"tenant beta", "Project: beta-api", true, false},
+		// Account, tenant and project switch alike: "-" goes back, the
+		// current one is already there, and list marks it.
+		{"tenant -", "Account: customer\nTenant:  new\nProject: new-first\n", true, false},
+		{"tenant new", "Already in tenant new\n", false, false},
+		{"tenant", "name the tenant to switch to: acme, beta, new", false, true},
+		{"project", "name the project to switch to: new-first", false, true},
+		{"tenant list", "*         new      new-first\n", false, false},
+		{"project list", "*         new-first   new\n", false, false},
+		{"project list -o name", "namespace/new-first", false, false},
 		{"tenant beta", "Project: beta-api", true, false},
 	} {
 		t.Run(tt.command, func(t *testing.T) {
