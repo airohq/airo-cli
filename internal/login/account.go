@@ -167,6 +167,84 @@ func noTenantContext(cfg *clientcmdapi.Config, source *clientcmdapi.Context) (st
 	return name, nil
 }
 
+// accountFor names the account of whoever signed in, o with its session set
+// to who that is. The name is the one passed, else the one expected, else
+// the name the person's account already has, else who signed in. It also
+// returns the person's accounts under other names, which take the name.
+func accountFor(cfg *clientcmdapi.Config, o oidc, name, expected string) (string, []string, error) {
+	var owned []string
+	for _, n := range slices.Sorted(maps.Keys(cfg.AuthInfos)) {
+		if theirs, err := oidcFrom(cfg.AuthInfos[n]); err == nil && theirs == o {
+			owned = append(owned, n)
+		}
+	}
+	if expected != "" && expected != o.session && !slices.Contains(owned, expected) {
+		return "", nil, fmt.Errorf("signed in as %s, not %s: sign in as %s, for example in a private browser window", o.session, expected, expected)
+	}
+	switch {
+	case name != "":
+		if !printable(name) || strings.ContainsFunc(name, unicode.IsSpace) {
+			return "", nil, fmt.Errorf("invalid account name %q: use a name without spaces", name)
+		}
+	case expected != "":
+		name = expected
+	case slices.Contains(owned, o.session):
+		name = o.session
+	case len(owned) > 0:
+		name = owned[0]
+	default:
+		name = o.session
+	}
+	if old := cfg.AuthInfos[name]; old != nil && !slices.Contains(owned, name) {
+		theirs, err := oidcFrom(old)
+		switch {
+		case err != nil:
+			return "", nil, fmt.Errorf("the kubeconfig already has a user named %q that does not sign in through the platform: rename or remove it, then sign in again", name)
+		case theirs.session != "":
+			return "", nil, fmt.Errorf("the account name %q is %s's: choose another with --name", name, theirs.session)
+		}
+		// An entry without a session is from before accounts, as make
+		// login wrote them: the sign-in takes it over.
+	}
+	return name, slices.DeleteFunc(owned, func(n string) bool { return n == name }), nil
+}
+
+// renameAccount gives the account from's contexts to the account to, and
+// renames the contexts named after from. The caller writes to's entry.
+func renameAccount(cfg *clientcmdapi.Config, from, to string) {
+	renamed := map[string]string{}
+	for _, name := range contextsOf(cfg, from) {
+		c := cfg.Contexts[name]
+		c.AuthInfo = to
+		next := name
+		if name == from {
+			next = to
+		} else if tenant, ok := strings.CutSuffix(name, "@"+from); ok {
+			next = tenant + "@" + to
+		}
+		if next != name && cfg.Contexts[next] == nil {
+			delete(cfg.Contexts, name)
+			cfg.Contexts[next] = c
+			renamed[name] = next
+		}
+	}
+	if next, ok := renamed[cfg.CurrentContext]; ok {
+		cfg.CurrentContext = next
+	}
+	old := cfg.AuthInfos[from]
+	delete(cfg.AuthInfos, from)
+	// to's entry stays, unless it is one from before accounts.
+	if o, err := oidcFrom(cfg.AuthInfos[to]); (err == nil && o.session != "") || old == nil {
+		return
+	}
+	user := old.DeepCopy()
+	if next, ok := renamed[lastContext(user)]; ok {
+		data, _ := json.Marshal(next)
+		user.Extensions[lastContextExtension] = &runtime.Unknown{Raw: data}
+	}
+	cfg.AuthInfos[to] = user
+}
+
 // otherAccountWith returns another account that has a context for tenant.
 func otherAccountWith(cfg *clientcmdapi.Config, account, tenant string) string {
 	for _, name := range slices.Sorted(maps.Keys(cfg.Contexts)) {

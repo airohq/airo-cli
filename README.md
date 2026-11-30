@@ -104,6 +104,11 @@ account next to the first. The browser remembers who signed in last, so use
 a private window to sign in as another person. `airo login --account NAME`
 signs in again as that account only, and refuses anyone else.
 
+**An account is named after your email address.** `airo login --name admin`
+names it `admin` instead, and a later `airo login --name NAME` renames it.
+Signing in again without `--name` keeps the name. Another person's account
+keeps its name: choose another one.
+
 **Each tenant your account belongs to is added**, and each remembers its
 project. With several, `airo login` asks which one to work in, with the last
 one marked. In scripts, use `airo login --tenant NAME`; without a terminal, a

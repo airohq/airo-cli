@@ -170,6 +170,7 @@ func TestRunAccounts(t *testing.T) {
 	t.Cleanup(api.Close)
 
 	kubeconfig := filepath.Join(dir, "config")
+	name := "" // --name of the next sign-in
 	login := func(as *person, account, tenant string, p platform) (string, *clientcmdapi.Config, error) {
 		t.Helper()
 		browser = as
@@ -177,7 +178,8 @@ func TestRunAccounts(t *testing.T) {
 		flags.KubeConfig = &kubeconfig
 		flags.AuthInfoName = &account
 		var out bytes.Buffer
-		err := run(context.Background(), nil, &out, &bytes.Buffer{}, flags, p, tenant)
+		err := run(context.Background(), nil, &out, &bytes.Buffer{}, flags, p, name, tenant)
+		name = ""
 		cfg, _ := clientcmd.LoadFromFile(kubeconfig)
 		return out.String(), cfg, err
 	}
@@ -301,6 +303,45 @@ func TestRunAccounts(t *testing.T) {
 	}
 	if got := accounts(cfg); !slices.Equal(got, []string{"anna@example.com", "github|1"}) {
 		t.Errorf("accounts after logout = %v", got)
+	}
+
+	// --name renames the account, and its tokens stay with the person.
+	name = "work"
+	out, cfg, err = login(anna, "", "", platform{})
+	if err != nil || where(cfg) != "acme work/acme/acme-default" || cfg.AuthInfos["anna@example.com"] != nil || !strings.Contains(out, "Signed in as anna@example.com, account work\n") {
+		t.Fatalf("anna --name work: %s, %v\n%s", where(cfg), err, out)
+	}
+	if got, _ := oidcFrom(cfg.AuthInfos["work"]); got.session != "anna@example.com" {
+		t.Errorf("work's session = %q", got.session)
+	}
+	// A later sign-in keeps the name, --account takes it, and someone else
+	// cannot have it.
+	if _, cfg, err = login(anna, "", "", platform{}); err != nil || where(cfg) != "acme work/acme/acme-default" {
+		t.Errorf("anna again: %s, %v", where(cfg), err)
+	}
+	if _, _, err = login(anna, "work", "", platform{}); err != nil {
+		t.Errorf("login --account work as anna: %v", err)
+	}
+	if _, _, err = login(bob, "work", "", platform{}); err == nil || !strings.Contains(err.Error(), "signed in as bob@example.com, not work") {
+		t.Errorf("login --account work as bob: %v", err)
+	}
+	name = "work"
+	if _, _, err = login(bob, "", "", platform{}); err == nil || !strings.Contains(err.Error(), `the account name "work" is anna@example.com's`) {
+		t.Errorf("bob --name work: %v", err)
+	}
+
+	// An entry without a session, as make login wrote before accounts, is
+	// taken over, and the admin's contexts follow the new name.
+	cfg.AuthInfos["airo"] = execUser(oidc{issuer: idp.URL, clientID: "abc"}, "")
+	if err := clientcmd.WriteToFile(*cfg, kubeconfig); err != nil {
+		t.Fatal(err)
+	}
+	name = "airo"
+	if _, cfg, err = login(admin, "", "", platform{}); err != nil || where(cfg) != "acme@airo airo/acme/acme-default" || cfg.Contexts["airo"] == nil || cfg.AuthInfos["github|1"] != nil {
+		t.Errorf("admin --name airo: %s, %v", where(cfg), err)
+	}
+	if got := accounts(cfg); !slices.Equal(got, []string{"airo", "work"}) {
+		t.Errorf("accounts after renames = %v", got)
 	}
 }
 
