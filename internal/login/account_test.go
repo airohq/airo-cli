@@ -310,3 +310,18 @@ func TestTokenRefusesAnotherPerson(t *testing.T) {
 		t.Errorf("the cache was replaced: %+v", got)
 	}
 }
+
+// Without cached tokens, a new sign-in must be the account the kubeconfig
+// names, and an email with control characters falls back to the user ID.
+func TestSameAccountWithoutCache(t *testing.T) {
+	o := oidc{session: "anna@example.com"}
+	if err := o.sameAccount(idToken("auth0|2", "anna@example.com"), ""); err != nil {
+		t.Errorf("anna as anna: %v", err)
+	}
+	if err := o.sameAccount(idToken("auth0|3", "bob@example.com"), ""); err == nil || !strings.Contains(err.Error(), "signed in as bob@example.com, but these tokens are for anna@example.com") {
+		t.Errorf("bob as anna: %v", err)
+	}
+	if got, err := accountName(idToken("auth0|4", "eve\x1b[2J@example.com")); err != nil || got != "auth0|4" {
+		t.Errorf("accountName with a control character = %q, %v; want the user ID", got, err)
+	}
+}

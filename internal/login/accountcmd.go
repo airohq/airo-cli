@@ -178,9 +178,8 @@ func logout(out io.Writer, access clientcmd.ConfigAccess, account string) error 
 	if err != nil || !slices.Contains(accounts(cfg), account) {
 		return fmt.Errorf("no account %q: your accounts are %s", account, namesOrNone(accounts(cfg)))
 	}
-	if o.session == "" {
-		o.session = account
-	}
+	// The entry's own session finds its tokens: an entry from before
+	// sessions has none, and its tokens are at the path without one.
 	current := currentAccount(cfg) == account
 	for _, name := range contextsOf(cfg, account) {
 		delete(cfg.Contexts, name)

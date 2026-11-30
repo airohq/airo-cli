@@ -12,6 +12,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"unicode"
 
 	"k8s.io/apimachinery/pkg/runtime"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
@@ -28,12 +29,18 @@ func accountName(idToken string) (string, error) {
 	switch {
 	case err != nil:
 		return "", err
-	case c.Email != "":
+	case printable(c.Email):
 		return c.Email, nil
-	case c.Sub != "":
+	case printable(c.Sub):
 		return c.Sub, nil
 	}
-	return "", errors.New("the ID token names no email or user")
+	return "", errors.New("the ID token names no email or user that can be shown")
+}
+
+// printable reports whether a name from the issuer is safe to print in a
+// terminal: not empty, and without control characters.
+func printable(name string) bool {
+	return name != "" && !strings.ContainsFunc(name, unicode.IsControl)
 }
 
 // idClaims are the ID token's claims that say who signed in. sub is the

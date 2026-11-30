@@ -54,6 +54,10 @@ func run(ctx context.Context, in io.Reader, out, prompt io.Writer, flags *generi
 	o.session = account
 	user := execUser(o, "")
 	if old := cfg.AuthInfos[account]; old != nil {
+		// Someone else's entry, such as a local cluster's: leave it alone.
+		if _, err := oidcFrom(old); err != nil {
+			return fmt.Errorf("the kubeconfig already has a user named %q that does not sign in through the platform: rename or remove it, then sign in again", account)
+		}
 		user.LocationOfOrigin, user.Extensions = old.LocationOfOrigin, old.Extensions
 	}
 	cfg.AuthInfos[account] = user
