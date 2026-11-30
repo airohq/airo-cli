@@ -168,8 +168,8 @@ func noTenantContext(cfg *clientcmdapi.Config, source *clientcmdapi.Context) (st
 }
 
 // accountFor names the account of whoever signed in, o with its session set
-// to who that is. The name is the one passed, else the one expected, else
-// the name the person's account already has, else who signed in. It also
+// to who that is. The name is the one passed, else the name the person's
+// account already has, else who signed in. It also
 // returns the person's accounts under other names, which take the name.
 func accountFor(cfg *clientcmdapi.Config, o oidc, name, expected string) (string, []string, error) {
 	var owned []string
@@ -183,10 +183,10 @@ func accountFor(cfg *clientcmdapi.Config, o oidc, name, expected string) (string
 	}
 	switch {
 	case name != "":
-		if !printable(name) || strings.ContainsFunc(name, unicode.IsSpace) {
+		if !printable(name) || strings.ContainsFunc(name, func(r rune) bool { return unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) }) {
 			return "", nil, fmt.Errorf("invalid account name %q: use a name without spaces", name)
 		}
-	case expected != "":
+	case slices.Contains(owned, expected):
 		name = expected
 	case slices.Contains(owned, o.session):
 		name = o.session

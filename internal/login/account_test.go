@@ -322,6 +322,13 @@ func TestRunAccounts(t *testing.T) {
 	if _, _, err = login(anna, "work", "", platform{}); err != nil {
 		t.Errorf("login --account work as anna: %v", err)
 	}
+	if _, cfg, err = login(anna, "anna@example.com", "", platform{}); err != nil || where(cfg) != "acme work/acme/acme-default" {
+		t.Errorf("login --account anna@example.com keeps the name work: %s, %v", where(cfg), err)
+	}
+	name = "a‮b"
+	if _, _, err = login(anna, "", "", platform{}); err == nil || !strings.Contains(err.Error(), "invalid account name") {
+		t.Errorf("--name with a bidi override: %v", err)
+	}
 	if _, _, err = login(bob, "work", "", platform{}); err == nil || !strings.Contains(err.Error(), "signed in as bob@example.com, not work") {
 		t.Errorf("login --account work as bob: %v", err)
 	}
