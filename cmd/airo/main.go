@@ -56,16 +56,23 @@ supports list, get, describe, edit and delete.`,
 		SilenceUsage: true,
 	}
 	var selection login.Selection
+	// kubectl's --namespace and --user keep working under airo's names.
 	root.SetGlobalNormalizationFunc(func(_ *pflag.FlagSet, name string) pflag.NormalizedName {
-		if name == "namespace" {
+		switch name {
+		case "namespace":
 			name = "project"
+		case "user":
+			name = "account"
 		}
 		return pflag.NormalizedName(name)
 	})
 	flags.AddFlags(root.PersistentFlags())
 	root.PersistentFlags().Lookup("project").Usage = "project for this command"
+	root.PersistentFlags().Lookup("account").Usage = "account for this command, as airo account lists them"
 	root.PersistentFlags().StringVar(&selection.Tenant, "tenant", "", "tenant for this command")
+	// kubectl's names for what airo calls the tenant and the platform.
 	_ = root.PersistentFlags().MarkHidden("context")
+	_ = root.PersistentFlags().MarkHidden("cluster")
 	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
 		return selection.Resolve(cmd, args, flags)
 	}
@@ -81,9 +88,11 @@ supports list, get, describe, edit and delete.`,
 	)
 	addGroup("auth", "Authentication Commands",
 		login.NewCommand(flags, &selection),
+		login.NewLogoutCommand(flags),
 		login.NewWhoamiCommand(flags),
 	)
 	addGroup("config", "Configuration Commands",
+		login.NewAccountCommand(flags),
 		login.NewTenantCommand(flags, &selection),
 		login.NewContextCommand(flags),
 		login.NewProjectCommand(flags, &selection),

@@ -390,7 +390,7 @@ func switchProject(ctx context.Context, out io.Writer, access clientcmd.ConfigAc
 	if tenant != "" {
 		fmt.Fprintf(out, "  tenant: %s\n", tenant)
 	} else if name != cfg.CurrentContext {
-		fmt.Fprintf(out, "  context: %s\n", name)
+		fmt.Fprintf(out, "  account: %s\n", cfg.Contexts[name].AuthInfo)
 	}
 	return nil
 }

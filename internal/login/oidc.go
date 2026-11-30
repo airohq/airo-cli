@@ -58,6 +58,15 @@ func (o oidc) token(ctx context.Context, prompt io.Writer) (string, time.Time, e
 	if err != nil {
 		return "", time.Time{}, err
 	}
+	// A new sign-in in the browser may be someone else, such as the
+	// person's other account. Their tokens must not replace this one's.
+	now, nowErr := readClaims(token.IDToken)
+	before, beforeErr := readClaims(cached.IDToken)
+	if nowErr == nil && beforeErr == nil && before.Sub != "" && now.Sub != before.Sub {
+		who, _ := accountName(token.IDToken)
+		want, _ := accountName(cached.IDToken)
+		return "", time.Time{}, fmt.Errorf("signed in as %s, but these tokens are for %s: sign in again as %s, for example in a private browser window", who, want, want)
+	}
 	return token.IDToken, exp, save(path, token)
 }
 
@@ -146,8 +155,9 @@ func (o oidc) config(ctx context.Context) (*oauth2.Config, error) {
 			TokenURL:      doc.TokenURL,
 			AuthStyle:     oauth2.AuthStyleInParams,
 		},
-		// offline_access asks for the refresh token.
-		Scopes: []string{"openid", "offline_access"},
+		// offline_access asks for the refresh token, and email for the
+		// address that names the account.
+		Scopes: []string{"openid", "offline_access", "email"},
 	}, nil
 }
 

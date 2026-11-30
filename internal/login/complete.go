@@ -7,11 +7,12 @@ import (
 	"github.com/airohq/airo-cli/internal/generic"
 )
 
-// SetUpCompletion makes shell completion choose its context and project as a
-// command does, and completes the flags every command has: --project,
-// --tenant and --context.
+// SetUpCompletion makes shell completion choose its account, tenant and
+// project as a command does, and completes the flags every command has:
+// --account, --tenant, --project and the hidden --context.
 func SetUpCompletion(root *cobra.Command, flags *genericclioptions.ConfigFlags, selection *Selection) {
 	generic.SetCompletionScope(selection.CompletionScope)
+	generic.CompleteFlag(root, "account", completeAccounts(flags))
 	generic.CompleteFlag(root, "project", completeProjects(flags, selection))
 	generic.CompleteFlag(root, "tenant", completeTenants(flags))
 	generic.CompleteFlag(root, "context", completeContexts(flags))

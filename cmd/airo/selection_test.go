@@ -108,8 +108,8 @@ func TestTenantProjectsAcrossInvocations(t *testing.T) {
 		command, want string
 		writes, fails bool
 	}{
-		{"agent list --tenant acme -o name", "acme-web-agent", false, false},
-		{"tenant acme", "Project: acme-web", true, false},
+		{"agent list --tenant acme --project acme-web -o name", "acme-web-agent", false, false},
+		{"tenant acme --project acme-web", "Project: acme-web", true, false},
 		{"tenant beta", "Project: beta-default", true, false},
 		{"project beta-api", "Switched to project beta-api", true, false},
 		{"tenant acme", "Project: acme-web", true, false},
@@ -121,6 +121,9 @@ func TestTenantProjectsAcrossInvocations(t *testing.T) {
 		{"--tenant beta --project beta-default agent list -o name", "beta-default-agent", false, false},
 		{"--tenant beta --namespace beta-default agent list -o name", "beta-default-agent", false, false},
 		{"agent list --context beta -o name", "beta-api-agent", false, false},
+		{"agent list --account customer -o name", "acme-web-agent", false, false},
+		{"agent list --user customer --tenant beta -o name", "beta-api-agent", false, false},
+		{"agent list --account nobody", `no account "nobody"`, false, true},
 		{"agent list --tenant beta --project acme-web", "unavailable in tenant beta", false, true},
 		{"project edit acme-web --tenant beta", "unavailable in tenant beta", false, true},
 		{"project delete acme-web --tenant beta", "unavailable in tenant beta", false, true},
@@ -195,5 +198,46 @@ func TestTenantProjectsAcrossInvocations(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// An account without a tenant, such as a platform admin's, runs commands
+// across the cluster, and names a tenant or project for one that works in a
+// project.
+func TestNoTenantNeedsOneForProjectCommands(t *testing.T) {
+	discovery := resourceDiscovery()
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if _, pattern := discovery.Handler(r); pattern != "" {
+			discovery.ServeHTTP(w, r)
+			return
+		}
+		switch r.URL.Path {
+		case "/api/v1/namespaces":
+			io.WriteString(w, `{"apiVersion":"v1","kind":"NamespaceList","items":[{"metadata":{"name":"acme-web"}}]}`)
+		case testResourceAPI + "/namespaces/acme-web/agents":
+			io.WriteString(w, `{"apiVersion":"example.test/v1","kind":"AgentList","items":[{"apiVersion":"example.test/v1","kind":"Agent","metadata":{"namespace":"acme-web","name":"helper"}}]}`)
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	config := identityConfig(t, server.URL)
+	for _, tt := range []struct {
+		args       []string
+		want, fail string
+	}{
+		{args: []string{"agent", "list", "--context", "admin"}, fail: "no tenant selected: choose one with --tenant NAME or airo tenant NAME"},
+		{args: []string{"agent", "list", "--context", "admin", "--project", "acme-web", "-o", "name"}, want: "helper"},
+		{args: []string{"namespaces", "list", "--context", "admin", "-o", "name"}, want: "acme-web"},
+	} {
+		output, err := runIdentityCommand(t, config, append([]string{"--cache-dir", t.TempDir()}, tt.args...)...)
+		switch {
+		case tt.fail != "" && (err == nil || !strings.Contains(err.Error(), tt.fail)):
+			t.Errorf("%v: error %v, want %q", tt.args, err, tt.fail)
+		case tt.fail == "" && (err != nil || !strings.Contains(output, tt.want)):
+			t.Errorf("%v: output %q, error %v, want %q", tt.args, output, err, tt.want)
+		}
 	}
 }
