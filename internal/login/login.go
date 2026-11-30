@@ -46,6 +46,7 @@ func NewCommand(flags *genericclioptions.ConfigFlags, selection *Selection) *cob
 	var (
 		p      platform
 		caData string
+		name   string
 	)
 	cmd := &cobra.Command{
 		Use:   "login",
@@ -65,6 +66,9 @@ The first time, pass where the platform is: --server, --issuer, --client-id
 and the API server's certificate authority. The platform's admin gives you
 the values. Later sign-ins, also as another account, reuse them.
 
+An account is named after your email address. --name gives it a shorter
+name, such as admin; signing in again keeps the name, and --name renames it.
+
 To add another account, run airo login again and confirm as that person.
 The browser remembers who signed in last, so use a private window.`,
 		Example: `  # the first time
@@ -73,6 +77,7 @@ The browser remembers who signed in last, so use a private window.`,
 
   airo login                              # sign in again, or as another account
   airo login --tenant acme                # choose a tenant when signing in
+  airo login --name admin                 # name the account admin
   airo login --account anna@example.com   # sign in again as this account only`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -81,9 +86,10 @@ The browser remembers who signed in last, so use a private window.`,
 			if p.ca, err = readCA(*flags.CAFile, caData); err != nil {
 				return err
 			}
-			return run(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), flags, p, selection.Tenant)
+			return run(cmd.Context(), cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr(), flags, p, name, selection.Tenant)
 		},
 	}
+	cmd.Flags().StringVar(&name, "name", "", "the account's name on this machine; the default is your email address")
 	cmd.Flags().StringVar(&p.issuer, "issuer", "", "the OIDC issuer's URL, for the first sign-in")
 	cmd.Flags().StringVar(&p.clientID, "client-id", "", "the OIDC client ID, for the first sign-in")
 	cmd.Flags().StringVar(&caData, "certificate-authority-data", "", caDataUsage)

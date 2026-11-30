@@ -24,7 +24,7 @@ import (
 // run signs in whoever confirms in the browser. That person is the account:
 // a new one is added next to the others, and a known one gets its tenants
 // written again.
-func run(ctx context.Context, in io.Reader, out, prompt io.Writer, flags *genericclioptions.ConfigFlags, p platform, tenant string) error {
+func run(ctx context.Context, in io.Reader, out, prompt io.Writer, flags *genericclioptions.ConfigFlags, p platform, name, tenant string) error {
 	if *flags.Context != "" {
 		return errors.New("airo login names its entries after your account and tenants: choose a tenant with --tenant")
 	}
@@ -44,20 +44,20 @@ func run(ctx context.Context, in io.Reader, out, prompt io.Writer, flags *generi
 	if err != nil {
 		return err
 	}
-	account, err := accountName(token.IDToken)
+	// The session is who signed in, and keys the tokens; the account is
+	// the kubeconfig's name for them.
+	if o.session, err = accountName(token.IDToken); err != nil {
+		return err
+	}
+	account, others, err := accountFor(cfg, o, name, expected)
 	if err != nil {
 		return err
 	}
-	if expected != "" && account != expected {
-		return fmt.Errorf("signed in as %s, not %s: sign in as %s, for example in a private browser window", account, expected, expected)
+	for _, other := range others {
+		renameAccount(cfg, other, account)
 	}
-	o.session = account
 	user := execUser(o, "")
 	if old := cfg.AuthInfos[account]; old != nil {
-		// Someone else's entry, such as a local cluster's: leave it alone.
-		if _, err := oidcFrom(old); err != nil {
-			return fmt.Errorf("the kubeconfig already has a user named %q that does not sign in through the platform: rename or remove it, then sign in again", account)
-		}
 		user.LocationOfOrigin, user.Extensions = old.LocationOfOrigin, old.Extensions
 	}
 	cfg.AuthInfos[account] = user
@@ -145,7 +145,11 @@ func run(ctx context.Context, in io.Reader, out, prompt io.Writer, flags *generi
 	if err := edit.save(cfg); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "Signed in as %s\n", account)
+	if account == o.session {
+		fmt.Fprintf(out, "Signed in as %s\n", account)
+	} else {
+		fmt.Fprintf(out, "Signed in as %s, account %s\n", o.session, account)
+	}
 	writeSelection(out, tenant, cfg.Contexts[cfg.CurrentContext].Namespace)
 	fmt.Fprintf(out, "  groups:    %s\n", strings.Join(who.Groups, ", "))
 	if len(memberships) > 1 {

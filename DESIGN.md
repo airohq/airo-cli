@@ -146,7 +146,8 @@ tunnel 3000` serves a local port. A bare `airo agent` shows its resource command
   `--no-auth`. The README names the field it sets.
 - **People see account, tenant and project, never kubeconfig words.** An
   account is who signed in: a kubeconfig user, named after the token's
-  email. A tenant is a context of that user, and a project is its namespace.
+  email or what `airo login --name` gave, with the email as its tokens'
+  session. A tenant is a context of that user, and a project is its namespace.
   Help, the README and output use only the three words, and never "user",
   which in a kubeconfig is the account. Who the cluster says the account
   is, is its username, as `kubectl auth whoami` prints it. kubectl's
