@@ -56,15 +56,18 @@ func projectOf(t *testing.T, access clientcmd.ConfigAccess, context string) stri
 
 func TestSwitchProjectAndBack(t *testing.T) {
 	access, storeFor, list := projectFixture(t)
+	where := func(project string) string {
+		return "Account: airo\nTenant:  none\nProject: " + project + "\n"
+	}
 	for _, step := range []struct {
 		target, want, out string
 	}{
-		{"airo-web", "airo-web", "Switched to project airo-web\n"},
-		{"-", "airo-default", "Switched to project airo-default\n"},
-		{"-", "airo-web", "Switched to project airo-web\n"},
+		{"airo-web", "airo-web", where("airo-web")},
+		{"-", "airo-default", where("airo-default")},
+		{"-", "airo-web", where("airo-web")},
 		// Nothing changes, so "-" still leads back to airo-default.
 		{"airo-web", "airo-web", "Already in project airo-web\n"},
-		{"-", "airo-default", "Switched to project airo-default\n"},
+		{"-", "airo-default", where("airo-default")},
 	} {
 		var out bytes.Buffer
 		if err := switchProject(context.Background(), &out, access, "", storeFor, list, step.target, nil, ""); err != nil {
@@ -82,6 +85,28 @@ func TestSwitchProjectAndBack(t *testing.T) {
 	}
 }
 
+// The list marks the current project and names each one's tenant.
+func TestListProjects(t *testing.T) {
+	list := func(context.Context) (*unstructured.UnstructuredList, error) {
+		l, _ := projectsOf("acme-web", "acme-default")(context.Background())
+		for i := range l.Items {
+			l.Items[i].SetLabels(map[string]string{tenantLabel: "acme"})
+		}
+		return l, nil
+	}
+	var out bytes.Buffer
+	if err := listProjects(context.Background(), &out, list, "acme-web"); err != nil {
+		t.Fatal(err)
+	}
+	want := "CURRENT   PROJECT        TENANT\n          acme-default   acme\n*         acme-web       acme\n"
+	if out.String() != want {
+		t.Errorf("list =\n%s\nwant\n%s", out.String(), want)
+	}
+	if err := listProjects(context.Background(), &out, projectsOf(), ""); err == nil || !strings.Contains(err.Error(), "you have no project") {
+		t.Errorf("list without projects: %v", err)
+	}
+}
+
 // --account switches that account's project and remembers its own previous
 // one, and the current account stays as it is.
 func TestSwitchProjectOfAnotherContext(t *testing.T) {
@@ -91,7 +116,7 @@ func TestSwitchProjectOfAnotherContext(t *testing.T) {
 	if err := switchProject(context.Background(), &out, access, "customer", storeFor, list, "customer-web", nil, ""); err != nil {
 		t.Fatal(err)
 	}
-	if want := "Switched to project customer-web\n  account: customer\n"; out.String() != want {
+	if want := "Account: customer\nTenant:  none\nProject: customer-web\n"; out.String() != want {
 		t.Errorf("the output is %q, want %q", out.String(), want)
 	}
 	if got := projectOf(t, access, "customer"); got != "customer-web" {

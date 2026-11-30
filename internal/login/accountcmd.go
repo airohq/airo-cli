@@ -6,23 +6,19 @@ import (
 	"io"
 	"os"
 	"slices"
-	"strings"
 
 	"github.com/spf13/cobra"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
-	"k8s.io/cli-runtime/pkg/printers"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/airohq/airo-cli/internal/generic"
-	"github.com/airohq/airo-cli/internal/picker"
-	"github.com/airohq/airo-cli/internal/ui"
 )
 
 // NewAccountCommand returns the account command.
 func NewAccountCommand(flags *genericclioptions.ConfigFlags) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:     "account [NAME]",
+		Use:     "account [NAME|-]",
 		Aliases: []string{"accounts"},
 		Short:   "Switch between the accounts you signed in as",
 		Long: `Account switches who your commands run as, for every later command of airo
@@ -30,27 +26,25 @@ and kubectl. An account is one person you signed in as with airo login, such
 as your company and your personal email. Switching returns to the tenant and
 project you last used as that account.
 
-Without a name it offers an inline choice. --account runs one command as
-another account instead.`,
+Without a name, choose an account from a list. "-" switches back to the
+previous account. --account runs one command as another account instead.`,
 		Example: `  airo account                       # choose from a picker
   airo account anna@example.com      # switch to this account
+  airo account -                     # switch back to the previous one
   airo account list
   airo agent list --account anna@example.com   # one command as another account`,
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: generic.FirstArg(completeAccounts(flags)),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			access := flags.ToRawKubeConfigLoader().ConfigAccess()
 			target := ""
 			if len(args) == 1 {
 				target = args[0]
 			}
-			var ask func([]string, int) (string, error)
-			if ui.Interactive(cmd.InOrStdin(), cmd.OutOrStdout()) && ui.IsTerminal(cmd.ErrOrStderr()) {
-				ask = func(names []string, current int) (string, error) {
-					return picker.One(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr(), "account", names, current)
-				}
+			store, err := newPreviousIn("account", "")
+			if err != nil {
+				return err
 			}
-			return switchAccount(cmd.OutOrStdout(), access, target, ask)
+			return switchAccount(cmd.OutOrStdout(), flags.ToRawKubeConfigLoader().ConfigAccess(), store, target, askFor(cmd, "account"))
 		},
 	}
 	cmd.AddCommand(&cobra.Command{
@@ -87,8 +81,9 @@ if the current one was removed, another one becomes current.`,
 }
 
 // switchAccount makes the account's last context current. An empty target
-// is chosen with ask, which is nil when there is nobody to ask.
-func switchAccount(out io.Writer, access clientcmd.ConfigAccess, target string, ask func([]string, int) (string, error)) error {
+// is chosen with ask, which is nil when there is nobody to ask, and "-" is
+// the account the person switched away from.
+func switchAccount(out io.Writer, access clientcmd.ConfigAccess, store previousStore, target string, ask func([]string, int) (string, error)) error {
 	cfg, err := access.GetStartingConfig()
 	if err != nil {
 		return err
@@ -98,29 +93,28 @@ func switchAccount(out io.Writer, access clientcmd.ConfigAccess, target string, 
 		return errors.New("no account: sign in with airo login")
 	}
 	current := currentAccount(cfg)
-	if target == "" {
-		if ask == nil {
-			return fmt.Errorf("name the account to switch to: %s", strings.Join(names, ", "))
-		}
-		if target, err = ask(names, slices.Index(names, current)); err != nil || target == "" {
-			return err
-		}
+	if target, err = previousOf("account", target, store); err != nil {
+		return err
+	}
+	if target, err = choose("account", target, current, names, ask); err != nil || target == "" {
+		return err
 	}
 	name, err := accountContext(cfg, target)
 	if err != nil {
 		return err
 	}
 	if target == current {
-		fmt.Fprintf(out, "Already in account %s\n", target)
+		alreadyIn(out, "account", target)
 		return nil
 	}
 	makeCurrent(cfg, name)
 	if err := clientcmd.ModifyConfig(access, *cfg, true); err != nil {
 		return err
 	}
-	tenant, _ := storedTenant(cfg.Contexts[name])
-	fmt.Fprintf(out, "Account: %s\n", target)
-	writeSelection(out, tenant, cfg.Contexts[name].Namespace)
+	if err := rememberPrevious(store, "account", current, target); err != nil {
+		return err
+	}
+	writeWhere(out, cfg, name)
 	return nil
 }
 
@@ -143,23 +137,17 @@ func listAccounts(out io.Writer, access clientcmd.ConfigAccess) error {
 	if len(names) == 0 {
 		return errors.New("no account: sign in with airo login")
 	}
-	current := currentAccount(cfg)
-	w := printers.GetNewTabWriter(out)
-	fmt.Fprintln(w, "CURRENT\tACCOUNT\tTENANTS")
-	for _, name := range names {
+	rows := make([]choiceRow, len(names))
+	for i, name := range names {
 		var tenants []string
 		for _, c := range contextsOf(cfg, name) {
 			if t, err := storedTenant(cfg.Contexts[c]); err == nil && t != "" {
 				tenants = append(tenants, t)
 			}
 		}
-		mark := ""
-		if name == current {
-			mark = "*"
-		}
-		fmt.Fprintf(w, "%s\t%s\t%s\n", mark, name, namesOrNone(tenants))
+		rows[i] = choiceRow{name, namesOrNone(tenants)}
 	}
-	return w.Flush()
+	return writeChoices(out, "ACCOUNT", "TENANTS", currentAccount(cfg), rows)
 }
 
 // logout removes the account's contexts, user entry and cached tokens. The

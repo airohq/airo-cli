@@ -90,9 +90,11 @@ verb is fine. A kind without a command of its own, such as `airo configmap
 Commands and lists its verbs as one group. Add groups with
 `ui.AddCommandGroup`, and the basic verbs with `generic.AddBasic`.
 
-**`get` shows a resource's details, and `view` shows content.** `airo agent
-get` prints the Agent as the cluster holds it. `airo session view` prints the
-conversation.
+**`get` and `describe` show a resource as kubectl does, and `view` shows it
+the way airo presents it.** `airo agent get` prints the Agent as the cluster
+holds it. `airo session view` prints the conversation, and `airo tenant view`
+the tenant's solutions and capabilities. A noun that has its own
+presentation adds it as `view`.
 
 ## Default task
 
@@ -102,8 +104,8 @@ tunnel 3000` serves a local port. A bare `airo agent` shows its resource command
 - **Its argument is what the task acts on.** In `airo tunnel 3000 --name my-app`,
   the argument gives the port and the flag names the tunnel.
 - **A noun whose task is to switch to one of its own is the exception.**
-  `airo tenant acme` selects the tenant, and `airo project acme-web` selects
-  the project. `airo project -` restores the previous project in that tenant.
+  `airo account NAME`, `airo tenant acme` and `airo project acme-web` select
+  one, and `-` restores the previous one ([Arguments and flags](#arguments-and-flags)).
 - **A verb wins over an argument.** `airo tenant list` lists tenants.
   A tenant named `list` is selected with `airo tenant -- list`.
 - **Free-form prompts belong to `airo chat`.** `airo chat list` sends the
@@ -153,13 +155,23 @@ tunnel 3000` serves a local port. A bare `airo agent` shows its resource command
   `airo project NAME`.** Each switches one thing: `airo tenant` stays in the
   current account and never changes it implicitly. Each account remembers
   its last tenant, and each tenant its project.
+- **The three switch alike.** Without a name each shows the picker, a name
+  switches, `-` returns to the previous one, and every switch prints the
+  same `Account:`, `Tenant:`, `Project:` block, or `Already in <kind> NAME`.
+  `list` prints `CURRENT`, the name and what it holds, with `*` on the
+  current one; a flag of the list, such as `-o`, prints the cluster's
+  objects instead. A new noun that switches follows the same shape.
+- **Tenants are the ones the account can read**, as kubectl lists what you
+  may see: a member's own, or every tenant for a platform admin. Choosing a
+  tenant gives the current account its own entry for it, even when another
+  account has one.
 - **`airo login` adds whoever confirms in the browser** and never replaces
   another account. It writes a context for each tenant the account belongs
   to and removes those it has left. With one tenant it selects it, with
   several it asks, and scripts pass `--tenant`. An account without tenants,
   such as a platform admin's, works without one.
 - **Use `--name` when a flag names the command's own resource.** For example,
-  `airo tenant --name phasi` selects the tenant named `phasi`.
+  `airo tunnel 3000 --name my-app` serves the tunnel named `my-app`.
 - **When a flag refers to another resource by name, use the target resource's
   singular noun as the flag.** In `airo agent create --harness claude`,
   `--harness` selects the harness named `claude`. Use the same flag wherever

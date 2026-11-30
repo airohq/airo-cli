@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestTenantDetails(t *testing.T) {
+func TestTenantView(t *testing.T) {
 	for _, tt := range []struct {
 		name        string
 		args        []string
@@ -21,7 +21,7 @@ func TestTenantDetails(t *testing.T) {
 		wantErr     string
 	}{
 		{
-			name: "membership regardless of project", args: []string{"tenant", "-n", "unrelated"}, groups: []string{"customer:acme"}, token: "customer-token", owner: "acme",
+			name: "membership regardless of project", args: []string{"tenant", "view", "-n", "unrelated"}, groups: []string{"customer:acme"}, token: "customer-token", owner: "acme",
 			labels: map[string]string{
 				"solutions.airohq.dev/adlc":       "true",
 				"solutions.airohq.dev/preview":    "true",
@@ -34,25 +34,25 @@ func TestTenantDetails(t *testing.T) {
 			wantDetails: "SOLUTION STATE adlc enabled preview enabled CAPABILITY STATE agents enabled preview disabled tunnels enabled",
 		},
 		{
-			name: "explicit tenant", args: []string{"tenants", "--context", "admin", "--name", "other"},
+			name: "explicit tenant", args: []string{"tenants", "view", "--context", "admin", "other"},
 			token: "admin-token", owner: "other",
 			wantDetails: "No solution labels. No capability labels.",
 		},
 		{
-			name: "capabilities only", args: []string{"tenant", "--name", "acme"}, token: "customer-token", owner: "acme",
+			name: "capabilities only", args: []string{"tenant", "view", "acme"}, token: "customer-token", owner: "acme",
 			labels:      map[string]string{"capabilities.airohq.dev/agents": "true"},
 			wantDetails: "No solution labels. CAPABILITY STATE agents enabled",
 		},
 		{
-			name: "no tenant membership", args: []string{"tenant", "--context", "admin"}, token: "admin-token",
-			wantErr: "then 'airo tenant --name NAME'",
+			name: "no tenant membership", args: []string{"tenant", "view", "--context", "admin"}, token: "admin-token",
+			wantErr: "then 'airo tenant view NAME'",
 		},
 		{
-			name: "several memberships", args: []string{"tenant", "--context", "multi"}, token: "multi-token",
-			groups: []string{"customer:acme", "customer:other"}, wantErr: "several tenants (acme, other): choose one with --name NAME",
+			name: "several memberships", args: []string{"tenant", "view", "--context", "multi"}, token: "multi-token",
+			groups: []string{"customer:acme", "customer:other"}, wantErr: "several tenants (acme, other): name one, as in airo tenant view NAME",
 		},
 		{
-			name: "tenant read denied", args: []string{"tenant", "--name", "other"}, token: "customer-token", owner: "other",
+			name: "tenant read denied", args: []string{"tenant", "view", "other"}, token: "customer-token", owner: "other",
 			forbidden: true, wantErr: "read tenant other: forbidden",
 		},
 	} {

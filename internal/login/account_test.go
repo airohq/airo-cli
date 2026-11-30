@@ -236,15 +236,33 @@ func TestRunAccounts(t *testing.T) {
 
 	// Switching the account returns to its last tenant.
 	var sw bytes.Buffer
-	if err := switchAccount(&sw, access(), "bob@example.com", nil); err != nil || !strings.Contains(sw.String(), "Tenant:  gamma") {
+	previous := previousStore{path: filepath.Join(t.TempDir(), "previous-account")}
+	if err := switchAccount(&sw, access(), previous, "-", nil); err == nil || !strings.Contains(err.Error(), "no previous account") {
+		t.Errorf("switch back before any switch: %v", err)
+	}
+	if err := switchAccount(&sw, access(), previous, "bob@example.com", nil); err != nil || sw.String() != "Account: bob@example.com\nTenant:  gamma\nProject: gamma-default\n" {
 		t.Errorf("switch to bob: %v\n%s", err, sw.String())
 	}
-	if err := switchAccount(&sw, access(), "github|1", nil); err != nil {
+	if err := switchAccount(&sw, access(), previous, "github|1", nil); err != nil {
 		t.Fatal(err)
 	}
 	cfg, _ = clientcmd.LoadFromFile(kubeconfig)
 	if got := where(cfg); got != "github|1 github|1//" {
 		t.Errorf("switch to the admin: %s", got)
+	}
+	sw.Reset()
+	if err := switchAccount(&sw, access(), previous, "-", nil); err != nil || !strings.HasPrefix(sw.String(), "Account: bob@example.com\n") {
+		t.Errorf("switch back to bob: %v\n%s", err, sw.String())
+	}
+	sw.Reset()
+	if err := switchAccount(&sw, access(), previous, "bob@example.com", nil); err != nil || sw.String() != "Already in account bob@example.com\n" {
+		t.Errorf("switch to bob again: %v\n%s", err, sw.String())
+	}
+	if err := switchAccount(&sw, access(), previous, "", nil); err == nil || !strings.Contains(err.Error(), "name the account to switch to: anna@example.com, bob@example.com, github|1") {
+		t.Errorf("switch without a name or a terminal: %v", err)
+	}
+	if err := switchAccount(&sw, access(), previous, "github|1", nil); err != nil {
+		t.Fatal(err)
 	}
 
 	// The admin opens a tenant that anna's account already has a context for.

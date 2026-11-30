@@ -122,7 +122,35 @@ current account, its tokens and its tenants from this machine.
 | `--issuer` | The OIDC issuer's URL |
 | `--client-id` | The OIDC client ID |
 
-## Working across tenants and accounts
+## Switching account, tenant and project
+
+**`airo account`, `airo tenant` and `airo project` work the same way.** Each
+switches one thing for every later command of `airo` and `kubectl`, including
+in other terminals that share the kubeconfig.
+
+| Command | What happens |
+| --- | --- |
+| `airo account`, `airo tenant`, `airo project` | Shows an inline list with the current one selected. Use the arrow keys or type to filter, Enter to choose, and Esc to cancel. Plain terminals show numbered choices. Where nobody can answer, such as in a script, it stops and lists the names |
+| `… NAME` | Switches to it and prints the account, tenant and project your commands now work in. If it is the current one, it says so |
+| `… -` | Switches back to the one you last switched away from: the previous account, the account's previous tenant, or the tenant's previous project. Twice brings you back. `airo` keeps their names in your cache directory |
+| `… list` | Lists the choices with `*` on the current one: your accounts and their tenants, the tenants you can work in and each one's project, or the tenant's projects. For tenants and projects, `-o`, `-l` or another flag of the list prints the cluster's objects instead |
+
+```console
+$ airo tenant beta
+Account: anna@example.com
+Tenant:  beta
+Project: beta-api
+
+$ airo tenant list
+CURRENT   TENANT   PROJECT
+          acme     acme-web
+*         beta     beta-api
+```
+
+`airo tenant list` and its picker show every tenant you can read: your own,
+or all of them for a platform admin. The project column is the project the
+account last used in each tenant, and is empty for a tenant it has not
+worked in yet.
 
 ```sh
 airo tenant list                          # find accessible tenants
@@ -154,6 +182,7 @@ belongs to says so:
 ```sh
 airo account                              # choose from a picker
 airo account erno@example.com             # switch, back to its last tenant
+airo account -                            # back to the previous account
 airo account list                         # your accounts and their tenants
 airo tenant gamma --account bob@example.com   # switch both at once
 airo agent list --account bob@example.com     # one command as another account
@@ -163,7 +192,9 @@ airo logout bob@example.com               # remove an account from this machine
 **An account without a tenant, such as a platform admin's, works across the
 cluster.** A command that works in a project then needs `--tenant` or
 `--project`, or a tenant chosen with `airo tenant NAME`. A later `airo login`
-returns to the tenant the admin last chose.
+returns to the tenant the admin last chose. When another of your accounts
+already works in that tenant, the admin's entry for it is separate, and the
+other account's stays as it is.
 
 ## Project
 
@@ -181,17 +212,16 @@ airo project delete acme-web
 ```
 
 ```text
-NAME           STATUS   AGE
-acme-default   Active   9d
-acme-web       Active   2d
+CURRENT   PROJECT        TENANT
+          acme-default   acme
+*         acme-web       acme
 ```
+
+Switching works as for accounts and tenants ([above](#switching-account-tenant-and-project)).
+The name must be one of your projects.
 
 | Command | What happens |
 | --- | --- |
-| `airo project` | Shows an inline list with the current project selected. Use the arrow keys or type to filter, Enter to choose, and Esc to cancel. Plain terminals show numbered choices. Where nobody can answer, such as in a script, it stops and lists the names |
-| `airo project NAME` | Makes that project the tenant's current one. The name must be one of your projects |
-| `airo project -` | Switches to the project you last switched away from in this tenant, so twice brings you back. `airo` keeps its name in your cache directory |
-| `airo project list` | Lists accessible projects in the selected tenant with the cluster's columns. Use `airo status` to see the current project |
 | `airo project create NAME` | Creates the project, and returns when the platform lists it, so `airo project NAME` takes it. It does not switch to it |
 | `airo project delete NAME` | Deletes the project and everything in it. If your commands work in it, they switch to the project you were in before, as `airo project -`, or else to your default project, as `airo login` chooses it |
 
@@ -257,19 +287,19 @@ makes either command exit nonzero.
 
 ## Tenant details
 
-`airo tenant` lists your tenant's solutions and capabilities in separate tables.
+`airo tenant view` lists your tenant's solutions and capabilities in separate tables.
 A command that needs some of them starts its help, and its section below,
 with `Required capabilities:` or `Required solutions:`. The cluster enforces
 them. When it refuses such a command, the error names the capability to ask a
 tenant administrator for and keeps the cluster's own message, for example
 `project acme-web does not allow agents: ask a tenant administrator to enable
 the agents capability: …`.
-The command uses the selected tenant, or your sole membership on an older sign-in.
-Use `airo tenant --name NAME` to inspect another tenant for one command.
-Platform admins can use the same flag to inspect a tenant by name.
+The command uses the selected tenant, or your sole membership.
+Use `airo tenant view NAME` to see another tenant, as a platform admin can
+for any tenant.
 
 ```console
-$ airo tenant
+$ airo tenant view
 Tenant: acme
 
 SOLUTION  STATE

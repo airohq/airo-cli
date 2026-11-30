@@ -2,12 +2,9 @@ package login
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -25,7 +22,6 @@ import (
 
 	"github.com/airohq/airo-cli/internal/dryrun"
 	"github.com/airohq/airo-cli/internal/generic"
-	"github.com/airohq/airo-cli/internal/picker"
 	"github.com/airohq/airo-cli/internal/ui"
 )
 
@@ -133,13 +129,7 @@ previous project. Pass --project NAME to another command for a one-time choice.`
 				}
 				target = args[0]
 			}
-			var ask func([]string, int) (string, error)
-			if ui.Interactive(cmd.InOrStdin(), cmd.OutOrStdout()) && ui.IsTerminal(cmd.ErrOrStderr()) {
-				ask = func(names []string, current int) (string, error) {
-					return picker.One(cmd.Context(), cmd.InOrStdin(), cmd.ErrOrStderr(), "project", names, current)
-				}
-			}
-			return switchProject(cmd.Context(), cmd.OutOrStdout(), access(), *flags.Context, newPreviousProjectStore, list, target, ask, selection.Tenant)
+			return switchProject(cmd.Context(), cmd.OutOrStdout(), access(), *flags.Context, newPreviousProjectStore, list, target, askFor(cmd, "project"), selection.Tenant)
 		},
 	}
 	// Keep kubectl's server-side table and output formats. Combine the
@@ -163,6 +153,16 @@ previous project. Pass --project NAME to another command for a one-time choice.`
 	}
 	for _, verb := range generic.ReadCommands(flags, projectResource.Resource) {
 		verb.PreRunE = checkNamed
+		if verb.Name() == "list" {
+			verb.Short = "List the projects you can work in"
+			listChoices(verb, func(cmd *cobra.Command) error {
+				current, _, err := flags.ToRawKubeConfigLoader().Namespace()
+				if err != nil {
+					return err
+				}
+				return listProjects(cmd.Context(), cmd.OutOrStdout(), list, current)
+			})
+		}
 		generic.AddBasic(cmd, verb)
 	}
 	createCmd := &cobra.Command{
@@ -372,7 +372,7 @@ func switchProject(ctx context.Context, out io.Writer, access clientcmd.ConfigAc
 		return fmt.Errorf("you have no project %q: your projects are %s", target, strings.Join(names, ", "))
 	}
 	if target == kctx.Namespace && !created {
-		fmt.Fprintf(out, "Already in project %s\n", target)
+		alreadyIn(out, "project", target)
 		return nil
 	}
 
@@ -381,18 +381,29 @@ func switchProject(ctx context.Context, out io.Writer, access clientcmd.ConfigAc
 	if err := edit.save(cfg); err != nil {
 		return err
 	}
-	if previous != "" {
-		if err := store.put(previous); err != nil {
-			return fmt.Errorf("switched to project %s, but could not remember %s for airo project -: %w", target, previous, err)
-		}
+	if err := rememberPrevious(store, "project", previous, target); err != nil {
+		return err
 	}
-	fmt.Fprintf(out, "Switched to project %s\n", target)
-	if tenant != "" {
-		fmt.Fprintf(out, "  tenant: %s\n", tenant)
-	} else if name != cfg.CurrentContext {
-		fmt.Fprintf(out, "  account: %s\n", cfg.Contexts[name].AuthInfo)
-	}
+	writeWhere(out, cfg, name)
 	return nil
+}
+
+// listProjects prints the person's projects, with the tenant each belongs
+// to, and current marked.
+func listProjects(ctx context.Context, out io.Writer, list projectLister, current string) error {
+	projects, err := list(ctx)
+	if err != nil {
+		return err
+	}
+	if len(projects.Items) == 0 {
+		return errors.New("you have no project: ask the platform's admin for access to one")
+	}
+	rows := make([]choiceRow, len(projects.Items))
+	for i, p := range projects.Items {
+		rows[i] = choiceRow{p.GetName(), p.GetLabels()[tenantLabel]}
+	}
+	slices.SortFunc(rows, func(a, b choiceRow) int { return strings.Compare(a.name, b.name) })
+	return writeChoices(out, "PROJECT", "TENANT", current, rows)
 }
 
 // projectNames returns the names of the person's projects, sorted.
@@ -416,10 +427,5 @@ func projectNames(ctx context.Context, list projectLister) ([]string, error) {
 // from in one context, for airo project -. The file is named by the
 // context's name, encoded, because that name can hold any character.
 func newPreviousProjectStore(context string) (previousStore, error) {
-	dir, err := os.UserCacheDir()
-	if err != nil {
-		return previousStore{}, err
-	}
-	file := base64.RawURLEncoding.EncodeToString([]byte(context))
-	return previousStore{path: filepath.Join(dir, "airo", "previous-project", file)}, nil
+	return newPreviousIn("project", context)
 }
