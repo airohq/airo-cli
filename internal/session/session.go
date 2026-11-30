@@ -65,7 +65,7 @@ func NewCommand(flags *genericclioptions.ConfigFlags) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "session",
 		Aliases: []string{"sessions"},
-		Short:   "List and view your sessions with agents, or cancel a running turn",
+		Short:   "List and view your conversations with agents, or cancel a running turn",
 		Long: `Session shows your sessions with the agents of the project. A session is a
 conversation with one agent: airo chat starts one and prints its ID.
 

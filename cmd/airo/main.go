@@ -83,9 +83,17 @@ supports list, get, describe, edit and delete.`,
 	}
 	addGroup("resource", "Resource Commands",
 		agent.NewCommand(flags),
-		session.NewCommand(flags),
 		tunnel.NewCommand(flags),
 	)
+	chat := agent.NewChatCommand(flags)
+	// Sessions are internal/session's, which builds on internal/agent. Chat
+	// talks to one agent, so --resume completes the sessions with that one.
+	if err := chat.RegisterFlagCompletionFunc("resume", session.CompleteSessions(flags, true)); err != nil {
+		panic(err)
+	}
+	// A session is a conversation in the agents' API, not a resource, so it
+	// is listed with chat (DESIGN.md#grammar).
+	addGroup("chat", "Chat Commands", chat, session.NewCommand(flags))
 	addGroup("auth", "Authentication Commands",
 		login.NewCommand(flags, &selection),
 		login.NewLogoutCommand(flags),
@@ -100,15 +108,8 @@ supports list, get, describe, edit and delete.`,
 	)
 	addGroup("advanced", "Advanced Commands", generic.NewApplyCommand(flags, selection.CheckProject), generic.NewCreateCommand(flags, selection.CheckProject))
 	root.SetCompletionCommandGroupID("advanced")
-	chat := agent.NewChatCommand(flags)
-	// Sessions are internal/session's, which builds on internal/agent. Chat
-	// talks to one agent, so --resume completes the sessions with that one.
-	if err := chat.RegisterFlagCompletionFunc("resume", session.CompleteSessions(flags, true)); err != nil {
-		panic(err)
-	}
 	addGroup("other", "Other Commands",
 		generic.NewAPIResourcesCommand(flags),
-		chat,
 		newOptionsCommand(),
 		&cobra.Command{
 			Use:   "version",

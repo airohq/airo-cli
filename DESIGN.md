@@ -37,6 +37,8 @@ such as `airo login`, has one name.
 `airo session` is one: a session lives in the agents' API. It has `list`,
 because people expect it, and no `get` or `delete`. Without a verb it prints
 the help.
+The root's help lists it under Chat Commands with `airo chat`, not under
+Resource Commands, so it does not read as a kind.
 
 **A noun that is the platform's word for a kind has its own verbs too.**
 `airo project` is one: a project is a Namespace, and `airo namespace list`
