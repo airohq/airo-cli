@@ -161,13 +161,13 @@ func TestStatusAndWhoami(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := map[string]string{"User": tt.user, "Tenant": tt.tenant}
+			// The account is the kubeconfig user of the context, and each
+			// test context's user has the context's name.
+			want := map[string]string{"Account": "customer", "Username": tt.user, "Tenant": tt.tenant}
+			if i := slices.Index(tt.args, "--context"); i >= 0 {
+				want["Account"] = tt.args[i+1]
+			}
 			if tt.args[0] == "status" {
-				// The account is the kubeconfig user of the context.
-				want["Account"] = "customer"
-				if slices.Contains(tt.args, "admin") {
-					want["Account"] = "admin"
-				}
 				want["Project"], want["Connection"] = tt.project, "Connected"
 				want["Server"] = server.URL
 				if tt.server != "" {
@@ -224,7 +224,7 @@ func TestIdentityFailures(t *testing.T) {
 					continue
 				}
 				want := map[string]string{
-					"Account": "customer", "User": "unknown", "Tenant": "none", "Project": "acme-web",
+					"Account": "customer", "Username": "unknown", "Tenant": "none", "Project": "acme-web",
 					"Server": server.URL, "Connection": "Unverified",
 				}
 				if got := outputFields(t, output); !reflect.DeepEqual(got, want) {

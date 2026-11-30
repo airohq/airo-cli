@@ -117,7 +117,7 @@ func TestTenantProjectsAcrossInvocations(t *testing.T) {
 		{"tenant acme", "Project: acme-web", true, false},
 		{"status --tenant beta", "Project:     beta-api", false, false},
 		{"status", "Tenant:      acme", false, false},
-		{"whoami", "Tenant:  acme, beta", false, false},
+		{"whoami", "Tenant:    acme, beta", false, false},
 		{"agent list --tenant beta -o name", "beta-api-agent", false, false},
 		{"agent list -o name", "acme-web-agent", false, false},
 		{"--tenant beta --project beta-default agent list -o name", "beta-default-agent", false, false},

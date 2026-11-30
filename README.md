@@ -251,30 +251,32 @@ airo status --project acme-web    # inspect another project
 
 ```text
 Account:     anna@example.com
-User:        auth0:abc123
+Username:    auth0:abc123
 Tenant:      acme
 Project:     acme-default
 Server:      https://api.example.com:6443
 Connection:  Connected
 ```
 
-Status prints the account, the platform's user ID for it, the selected tenant
-and project, the server, and the result of the identity check. An account
-without a tenant shows `none`.
-A failed check reports an unverified connection and exits
+Status prints the account, its username, the selected tenant and project,
+the server, and the result of the identity check. The username is the
+cluster's name for the account, as `kubectl auth whoami` prints it, and the
+name a role binding grants access to. An account without a tenant shows
+`none`. A failed check reports an unverified connection and exits
 nonzero. Use `airo project list` to see the accessible projects.
 
-**`airo whoami` shows your user, tenant, and groups**, like `kubectl auth
-whoami` with tenant membership included.
+**`airo whoami` shows your account, username, tenants and groups**, like
+`kubectl auth whoami` with tenant membership included.
 
 ```sh
 airo whoami
 ```
 
 ```text
-User:    auth0:abc123
-Tenant:  acme
-Groups:  customer:acme, system:authenticated
+Account:   anna@example.com
+Username:  auth0:abc123
+Tenant:    acme
+Groups:    customer:acme, system:authenticated
 ```
 
 Both commands ask the Kubernetes API for your identity using a

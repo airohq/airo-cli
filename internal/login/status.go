@@ -21,7 +21,7 @@ import (
 func NewStatusCommand(flags *genericclioptions.ConfigFlags, selection *Selection) *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
-		Short: "Show your user, tenant, project, and connection status",
+		Short: "Show your account, tenant, project, and connection status",
 		Long: `Status shows the tenant, project and server selected for this command,
 and checks the signed-in identity.`,
 		Example: `  airo status
@@ -38,7 +38,7 @@ and checks the signed-in identity.`,
 func NewWhoamiCommand(flags *genericclioptions.ConfigFlags) *cobra.Command {
 	return &cobra.Command{
 		Use:   "whoami",
-		Short: "Show your user, tenant, and groups",
+		Short: "Show your account, username, tenants and groups",
 		Long: `Whoami asks the Kubernetes API for your authenticated user and groups,
 like kubectl auth whoami. Tenant names come from customer:<tenant> groups.
 All memberships are shown when there is more than one; none is shown when
@@ -58,8 +58,8 @@ there is no customer group, such as for a platform admin.`,
 			if err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "User:    %s\nTenant:  %s\nGroups:  %s\n",
-				user.Username, namesOrNone(tenantsOf(user.Groups)), namesOrNone(user.Groups))
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Account:   %s\nUsername:  %s\nTenant:    %s\nGroups:    %s\n",
+				accountOf(loader, flags), user.Username, namesOrNone(tenantsOf(user.Groups)), namesOrNone(user.Groups))
 			return err
 		},
 	}
@@ -90,15 +90,20 @@ func status(ctx context.Context, out io.Writer, flags *genericclioptions.ConfigF
 			project = "none"
 		}
 	}
-	account := "none"
+	_, err = fmt.Fprintf(out, "Account:     %s\nUsername:    %s\nTenant:      %s\nProject:     %s\nServer:      %s\nConnection:  %s\n",
+		accountOf(loader, flags), username, tenant, project, cfg.Host, connection)
+	return errors.Join(checkErr, err)
+}
+
+// accountOf names the account the command runs as, or none. The username
+// is the cluster's name for it, as kubectl auth whoami prints it.
+func accountOf(loader clientcmd.ClientConfig, flags *genericclioptions.ConfigFlags) string {
 	if raw, err := loader.RawConfig(); err == nil {
 		if c := raw.Contexts[selectedContext(&raw, flags)]; c != nil {
-			account = c.AuthInfo
+			return c.AuthInfo
 		}
 	}
-	_, err = fmt.Fprintf(out, "Account:     %s\nUser:        %s\nTenant:      %s\nProject:     %s\nServer:      %s\nConnection:  %s\n",
-		account, username, tenant, project, cfg.Host, connection)
-	return errors.Join(checkErr, err)
+	return "none"
 }
 
 // identityLoader avoids client-go's localhost fallback when nothing has
