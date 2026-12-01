@@ -171,7 +171,9 @@ func (s *tenantScope) filterTable(body []byte) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if known && !s.keep(tenant, isNamespaced(row.Object.Raw)) {
+		// A row without its object cannot show its tenant: a list that
+		// keeps to one tenant leaves it out.
+		if (!known && s.tenant != "") || (known && !s.keep(tenant, isNamespaced(row.Object.Raw))) {
 			continue
 		}
 		if s.column {
@@ -195,7 +197,7 @@ func (s *tenantScope) filterList(body []byte) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !known || s.keep(tenant, isNamespaced(item)) {
+		if (!known && s.tenant == "") || (known && s.keep(tenant, isNamespaced(item))) {
 			kept = append(kept, item)
 		}
 	}
@@ -212,14 +214,16 @@ func isNamespaced(raw []byte) bool {
 	return json.Unmarshal(raw, &m) == nil && m.Metadata.Namespace != ""
 }
 
-// transport filters the list responses that pass it.
+// transport filters the list responses that pass it. A watch streams, and
+// passes as it came: airo's lists do not watch.
 func (s *tenantScope) transport(next http.RoundTripper) http.RoundTripper {
 	return roundTripper(func(req *http.Request) (*http.Response, error) {
-		if req.Method == http.MethodGet {
+		read := req.Method == http.MethodGet && req.URL.Query().Get("watch") != "true"
+		if read {
 			req = acceptJSON(req)
 		}
 		resp, err := next.RoundTrip(req)
-		if err != nil || req.Method != http.MethodGet || resp.StatusCode != http.StatusOK ||
+		if err != nil || !read || resp.StatusCode != http.StatusOK ||
 			!strings.Contains(resp.Header.Get("Content-Type"), "json") {
 			return resp, err
 		}
