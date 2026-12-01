@@ -1234,12 +1234,13 @@ airo connection create --connector slack      # name it acme-slack, print the in
 airo connection list
 airo connection get acme-slack
 airo connection delete acme-slack
+airo connector list                           # the connectors the platform offers
 ```
 
 ```text
 Creating connection in tenant acme
 
-? Choose a connector › slack (a Slack workspace, through Airo's Slack app)
+? Choose a connector › slack (Airo's Slack app)
 ? Name › acme-slack
 Created connection acme-slack in tenant acme
   connector: slack
@@ -1253,8 +1254,8 @@ Waiting for the install to finish. Ctrl-C stops waiting; the connection stays an
 | Argument or flag | Default | Meaning |
 | --- | --- | --- |
 | `NAME` | `<tenant>-<connector>` | The Connection's name, which starts with the tenant's name and a hyphen |
-| `--connector` | asked on a terminal, required in scripts | The integration to connect with, such as `slack` or `cloudevents` (`spec.connector`). It can't change later |
-| `--slack-workspace` | any | The ID of the only Slack workspace the install may choose, such as `T012AB3C4` (`spec.slack.teamID`) |
+| `--connector` | the cluster's only one | The cluster's Connector to connect with, such as `slack` or `cloudevents` (`spec.connectorRef`). It can't change later |
+| `--slack-workspace` | any | For a connector of type `slack`, the ID of the only Slack workspace the install may choose, such as `T012AB3C4` (`spec.slack.teamID`) |
 
 **A Connection is cluster-scoped and belongs to the tenant**, so the command
 needs a tenant but no project. It creates only the fields the flags set,
@@ -1269,15 +1270,16 @@ metadata:
   labels:
     airohq.dev/tenant: acme
 spec:
-  connector: slack
+  connectorRef:
+    name: slack
 EOF
 ```
 
-**The wizard offers the connectors the platform documents, and takes any
-other name.** Connectors are entries in the platform's configuration, which
-no client can read. A name that no connector has fails with the platform's
-list of the ones that exist, and airo deletes that Connection, because its
-connector can't change.
+**The connectors are the cluster's Connectors**, which whoever runs the
+platform adds, and every tenant may use: `airo connector list` and `airo
+connector describe NAME` show them. A name that no Connector has fails with
+the ones the cluster has, before anything is created. A Connection whose
+Connector is not ready waits for it, and says why.
 
 **In a script the command prints the install link and ends.** Open it to
 finish; the same link reconnects the account later, such as after the app
@@ -1299,7 +1301,7 @@ which events, where replies go, and the name.
 
 ```sh
 airo trigger create                                              # open the creation wizard
-airo trigger create --connection acme-slack --agent assistant    # every kind Slack offers
+airo trigger create --connection acme-slack --agent assistant    # Slack's mention, thread and dm
 airo trigger create helper --connection acme-slack --agent helper --on mention --reply channel
 airo trigger create ci --connection acme-ci --agent fixer --filter 'event.type == "build.failed"'
 airo trigger list
@@ -1311,44 +1313,48 @@ Creating trigger in project acme-web
 
 ? Choose a connection › acme-slack (slack, Acme)
 ? Choose an agent › assistant (default)
-? Answer mentions in channels? (Y/n) › y
-? Follow the rest of a thread after a mention? (Y/n) › y
-? Answer direct messages? (Y/n) › y
+? Send mentions of the app in channels, by people (mention)? (Y/n) › y
+? Send the rest of a thread after a mention, by people (thread)? (Y/n) › y
+? Send direct messages to the app, by people (dm)? (Y/n) › y
+? Send every event, from people and other bots (all)? (y/N) › n
 ? Choose a reply mode › thread (default)
-Each Trigger is named NAME-<kind>, such as assistant-slack-mention.
+Each Trigger is named NAME-<preset>, such as assistant-slack-mention.
 ? Name › assistant-slack
-Created trigger acme-web/assistant-slack-mention: mentions in channels
-Created trigger acme-web/assistant-slack-thread: the rest of a thread after a mention
-Created trigger acme-web/assistant-slack-dm: direct messages
+Created trigger acme-web/assistant-slack-mention: mentions of the app in channels, by people
+Created trigger acme-web/assistant-slack-thread: the rest of a thread after a mention, by people
+Created trigger acme-web/assistant-slack-dm: direct messages to the app, by people
   connection: acme-slack
   agent:      assistant
   ready
-Invite the app to a channel, such as with /invite @Airo in Slack, then mention it.
 ```
 
 | Argument or flag | Default | Meaning |
 | --- | --- | --- |
-| `NAME` | `<agent>-<connection without the tenant>` | The Trigger's name, or with several kinds of event the start of each name, followed by `-<kind>` |
+| `NAME` | `<agent>-<connection without the tenant>` | The Trigger's name, or with several presets the start of each name, followed by `-<preset>` |
 | `--connection` | the tenant's only one | The tenant's Connection whose events to take (`spec.connectionRef`) |
 | `--agent` | the project's only one, or its default | The agent that gets them (`spec.target.agentRef`) |
-| `--on` | every kind the connector offers | The events, one Trigger for each: `mention`, `thread`, `dm` or `all` |
+| `--on` | every preset with a filter | The connector's presets of events, one Trigger for each, such as `mention,thread,dm` |
 | `--filter` | | A CEL expression on `event` instead of `--on`, for one Trigger (`spec.filter`) |
 | `--message` | the event as JSON | With `--filter`, a CEL expression for the text the agent gets (`spec.message`) |
 | `--reply` | the connection's default | Where answers go: one of the Connection's reply modes, such as `thread` or `channel`, or `none` (`spec.reply.mode`) |
 
-**Each kind of event is one Trigger, as the platform pairs them for Slack:**
+**The events come from the connector's presets.** The platform publishes
+them in each Connector's status, with the Trigger fields that take them,
+and airo copies those fields into one Trigger for each preset: `airo
+connector describe slack` lists them. Slack's are:
 
 | `--on` | Takes | Session |
 | --- | --- | --- |
 | `mention` | A person's mention of the app in a channel | The thread, which the mention starts |
 | `thread` | A person's message in a thread outside DMs | Joins the thread's session when a mention started one (`session.create: Never`); the agent answers only when the message is meant for it |
 | `dm` | A person's direct message to the app | The DM |
-| `all` | Every event of the Connection | The event's conversation |
+| `all` | Every event, from people and other bots | The event's conversation |
 
-The kinds of `mention`, `thread` and `dm` are Slack's. A Connection of
-another connector offers `all`, and the wizard asks for a filter instead.
-The other fields of a Trigger, such as `limits`, go in a file for `airo
-apply -f`.
+Without `--on`, airo takes every preset with a filter, as a preset without
+one takes every event and overlaps the others; for a connector whose
+presets have no filter, such as `cloudevents`, it takes those. Declining
+every preset in the wizard asks for a filter of your own. The other fields
+of a Trigger, such as `limits`, go in a file for `airo apply -f`.
 
 **The command waits until the trigger router has read the Triggers.** A
 Trigger that waits for its Connection or agent, such as before the app is

@@ -36,13 +36,10 @@ func TestPlainQuestions(t *testing.T) {
 
 func TestPickOptionAndSuggested(t *testing.T) {
 	var out bytes.Buffer
-	w := Plain(t.Context(), strings.NewReader("1\n2\nmine\n\nchanged\n"), &out)
-	options := []Option{{Name: "slack", Note: "a Slack workspace"}}
-	if got, err := w.PickOption("connector", options, "other"); err != nil || got != "slack" {
-		t.Fatalf("first = %q, %v", got, err)
-	}
-	if got, err := w.PickOption("connector", options, "other"); err != nil || got != "mine" {
-		t.Fatalf("other = %q, %v", got, err)
+	w := Plain(t.Context(), strings.NewReader("2\n\nchanged\n"), &out)
+	options := []Option{{Name: "thread", Note: "default"}, {Name: "none", Note: "the agent answers nowhere"}}
+	if got, err := w.PickOption("reply mode", options); err != nil || got != "none" {
+		t.Fatalf("picked = %q, %v", got, err)
 	}
 	if got, err := w.Suggested("Name", "acme-slack"); err != nil || got != "acme-slack" {
 		t.Fatalf("kept = %q, %v", got, err)
@@ -50,7 +47,7 @@ func TestPickOptionAndSuggested(t *testing.T) {
 	if got, err := w.Suggested("Name", "acme-slack"); err != nil || got != "changed" {
 		t.Fatalf("changed = %q, %v", got, err)
 	}
-	if !strings.Contains(out.String(), "slack (a Slack workspace)") || !strings.Contains(out.String(), "? Connector (required) › ") {
+	if !strings.Contains(out.String(), "none (the agent answers nowhere)") {
 		t.Errorf("prompts %q", &out)
 	}
 }

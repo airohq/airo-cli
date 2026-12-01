@@ -23,11 +23,34 @@ func init() {
 	openBrowser = func(string) {}
 }
 
-// operator answers each read of a Connection with the status that
-// statuses returns for the nth read, as connection-operator would write it.
+// connector is a Connector as connection-operator publishes it.
+func connector(name, typ, description string) *unstructured.Unstructured {
+	u := &unstructured.Unstructured{}
+	u.SetGroupVersionKind(connectorGVK)
+	u.SetName(name)
+	u.Object["spec"] = map[string]any{"type": typ, "description": description}
+	u.Object["status"] = ready("True", "Ready", "the connector serves its Connections")
+	return u
+}
+
+// clusterConnectors are the cluster's Connectors in most tests.
+func clusterConnectors() []client.Object {
+	return []client.Object{
+		connector("slack", "slack", "Airo's Slack app"),
+		connector("cloudevents", "cloudevents", "Events from your own systems"),
+	}
+}
+
+// operator holds the cluster's Connectors, and answers each read of a
+// Connection with the status that statuses returns for the nth read, as
+// connection-operator would write it.
 func operator(statuses func(n int, conn *unstructured.Unstructured) map[string]any) client.WithWatch {
+	return operatorWith(clusterConnectors(), statuses)
+}
+
+func operatorWith(objs []client.Object, statuses func(n int, conn *unstructured.Unstructured) map[string]any) client.WithWatch {
 	var reads atomic.Int32
-	return fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
+	return fake.NewClientBuilder().WithObjects(objs...).WithInterceptorFuncs(interceptor.Funcs{
 		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
 			if err := c.Get(ctx, key, obj, opts...); err != nil {
 				return err
@@ -73,9 +96,9 @@ func TestCreateInScript(t *testing.T) {
 	if conn.GetLabels()[tenantLabel] != "acme" || conn.GetNamespace() != "" {
 		t.Errorf("metadata = %v in %q, want the tenant label and no namespace", conn.GetLabels(), conn.GetNamespace())
 	}
-	connector, _, _ := unstructured.NestedString(conn.Object, "spec", "connector")
+	ref, _, _ := unstructured.NestedString(conn.Object, "spec", "connectorRef", "name")
 	team, _, _ := unstructured.NestedString(conn.Object, "spec", "slack", "teamID")
-	if connector != "slack" || team != "T012AB3C4" {
+	if ref != "slack" || team != "T012AB3C4" {
 		t.Errorf("spec = %v", conn.Object["spec"])
 	}
 	want := "Created connection acme-slack in tenant acme\n  connector: slack\n  install:   https://connect.example/connections/acme-slack/install\n"
@@ -99,8 +122,9 @@ func TestCreateWizard(t *testing.T) {
 	openBrowser = func(url string) { opened = url }
 	defer func() { openBrowser = func(string) {} }()
 	var out, prompts bytes.Buffer
-	// The first connector, the suggested name, and yes to opening the link.
-	w := wizard.Plain(t.Context(), strings.NewReader("1\n\ny\n"), &prompts)
+	// The second connector (slack), the suggested name, and yes to opening
+	// the link.
+	w := wizard.Plain(t.Context(), strings.NewReader("2\n\ny\n"), &prompts)
 	if err := create(t.Context(), &out, c, w, "acme", "", options{}); err != nil {
 		t.Fatalf("%v; prompts %q", err, &prompts)
 	}
@@ -108,7 +132,7 @@ func TestCreateWizard(t *testing.T) {
 	if opened != "https://connect.example/connections/acme-slack/install" {
 		t.Errorf("opened %q", opened)
 	}
-	for _, want := range []string{"Choose a connector", "slack (a Slack workspace", "other (enter", "? Name [acme-slack]", "Open the install link"} {
+	for _, want := range []string{"Choose a connector", "cloudevents (Events from your own systems)", "slack (Airo's Slack app)", "? Name [acme-slack]", "Open the install link"} {
 		if !strings.Contains(prompts.String(), want) {
 			t.Errorf("prompts %q do not ask %q", &prompts, want)
 		}
@@ -118,9 +142,9 @@ func TestCreateWizard(t *testing.T) {
 	}
 }
 
-// A name that is not the tenant's is asked again, and another connector
-// can be named.
-func TestCreateWizardOtherConnectorAndName(t *testing.T) {
+// A name that is not the tenant's is asked again, and a connector without
+// an install shows where events go.
+func TestCreateWizardWebhookAndName(t *testing.T) {
 	c := operator(func(int, *unstructured.Unstructured) map[string]any {
 		s := ready("False", "InstallRequired", "the token Secret is missing")
 		s["webhook"] = map[string]any{"url": "https://connect.example/hooks/acme-ci"}
@@ -128,13 +152,13 @@ func TestCreateWizardOtherConnectorAndName(t *testing.T) {
 	})
 	var out, prompts bytes.Buffer
 	// Enter takes the name with the prefix it lacked.
-	w := wizard.Plain(t.Context(), strings.NewReader("3\nwebhooks\nci\n\n"), &prompts)
+	w := wizard.Plain(t.Context(), strings.NewReader("1\nci\n\n"), &prompts)
 	if err := create(t.Context(), &out, c, w, "acme", "", options{}); err != nil {
 		t.Fatalf("%v; prompts %q", err, &prompts)
 	}
 	conn := get(t, c, "acme-ci")
-	if connector, _, _ := unstructured.NestedString(conn.Object, "spec", "connector"); connector != "webhooks" {
-		t.Errorf("connector %q", connector)
+	if ref, _, _ := unstructured.NestedString(conn.Object, "spec", "connectorRef", "name"); ref != "cloudevents" {
+		t.Errorf("connector %q", ref)
 	}
 	if !strings.Contains(prompts.String(), "starts with its tenant's name") {
 		t.Errorf("prompts %q do not explain the name", &prompts)
@@ -144,27 +168,69 @@ func TestCreateWizardOtherConnectorAndName(t *testing.T) {
 	}
 }
 
-// A connector the operator does not have makes a Connection of no use, as
-// the connector cannot change: airo deletes it and passes on the
-// operator's list.
+// A connector the cluster does not have is refused before anything is
+// made, with the ones it has.
+func TestCreateUnknownConnector(t *testing.T) {
+	c := operator(installRequired)
+	err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "acme-slak", options{connector: "slak"})
+	want := "the cluster has no connector named slak: it has cloudevents (Events from your own systems), slack (Airo's Slack app)"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %q", err, want)
+	}
+}
+
+// A script takes the cluster's only connector, and with several needs
+// --connector.
+func TestCreateInScriptChoosesConnector(t *testing.T) {
+	c := operatorWith([]client.Object{connector("slack", "slack", "Airo's Slack app")}, installRequired)
+	if err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "", options{}); err != nil {
+		t.Fatal(err)
+	}
+	get(t, c, "acme-slack")
+	err := create(t.Context(), &bytes.Buffer{}, operator(installRequired), nil, "acme", "", options{})
+	if err == nil || !strings.Contains(err.Error(), "the cluster has 2 connectors and no default, name one with --connector") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// A Connector deleted after airo read it makes the Connection of no use,
+// as the connector cannot change: airo deletes it and passes on why.
 func TestCreateUnknownConnectorDeletes(t *testing.T) {
 	c := operator(func(int, *unstructured.Unstructured) map[string]any {
-		return ready("False", reasonUnknownConnector, "no connector slak: the connectors are cloudevents, slack")
+		return ready("False", reasonUnknownConnector, "no Connector slack")
 	})
-	err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "acme-slak", options{connector: "slak"})
-	if err == nil || !strings.Contains(err.Error(), "airo deleted it: no connector slak: the connectors are cloudevents, slack") {
+	err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "acme-slack", options{connector: "slack"})
+	if err == nil || !strings.Contains(err.Error(), "airo deleted it: no Connector slack") {
 		t.Fatalf("err = %v", err)
 	}
 	conn := &unstructured.Unstructured{}
 	conn.SetGroupVersionKind(connectionGVK)
-	if err := c.Get(t.Context(), client.ObjectKey{Name: "acme-slak"}, conn); !apierrors.IsNotFound(err) {
+	if err := c.Get(t.Context(), client.ObjectKey{Name: "acme-slack"}, conn); !apierrors.IsNotFound(err) {
 		t.Fatalf("the Connection stays: %v", err)
+	}
+}
+
+// A Connection of a Connector that is not ready waits for it, and the
+// command says why.
+func TestCreateConnectorNotReady(t *testing.T) {
+	c := operator(func(_ int, conn *unstructured.Unstructured) map[string]any {
+		s := ready("False", reasonConnectorNotReady, "connector slack is not ready: SecretMissing")
+		s["install"] = map[string]any{"url": "https://connect.example/connections/" + conn.GetName() + "/install"}
+		return s
+	})
+	var out bytes.Buffer
+	w := wizard.Plain(t.Context(), strings.NewReader(""), &bytes.Buffer{})
+	if err := create(t.Context(), &out, c, w, "acme", "acme-slack", options{connector: "slack"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(out.String(), "  waiting:   connector slack is not ready: SecretMissing\n") {
+		t.Errorf("output %q", &out)
 	}
 }
 
 func TestCreateExisting(t *testing.T) {
 	existing := build("acme", "acme-slack", options{connector: "slack"})
-	c := fake.NewClientBuilder().WithObjects(existing).Build()
+	c := fake.NewClientBuilder().WithObjects(append(clusterConnectors(), existing)...).Build()
 	err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "acme-slack", options{connector: "slack"})
 	if err == nil || !strings.Contains(err.Error(), "airo connection delete acme-slack") {
 		t.Fatalf("err = %v", err)
@@ -172,8 +238,9 @@ func TestCreateExisting(t *testing.T) {
 }
 
 func TestSlackWorkspaceOnlyForSlack(t *testing.T) {
-	err := create(t.Context(), &bytes.Buffer{}, fake.NewClientBuilder().Build(), nil, "acme", "", options{connector: "cloudevents", slackWorkspace: "T1"})
-	if err == nil || !strings.Contains(err.Error(), "--slack-workspace is for the slack connector") {
+	c := fake.NewClientBuilder().WithObjects(clusterConnectors()...).Build()
+	err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "", options{connector: "cloudevents", slackWorkspace: "T1"})
+	if err == nil || err.Error() != "--slack-workspace is for a connector of type slack: cloudevents is of type cloudevents" {
 		t.Fatalf("err = %v", err)
 	}
 }

@@ -30,16 +30,56 @@ func object(apiVersion, kind, ns, name string) *unstructured.Unstructured {
 	return u
 }
 
-func slackConnection(tenant, name string) *unstructured.Unstructured {
+func preset(name, description, filter, message, create string) map[string]any {
+	trigger := map[string]any{}
+	if filter != "" {
+		trigger["filter"] = filter
+	}
+	if message != "" {
+		trigger["message"] = message
+	}
+	if create != "" {
+		trigger["session"] = map[string]any{"create": create}
+	}
+	return map[string]any{"name": name, "description": description, "trigger": trigger}
+}
+
+// connector is a Connector with the presets connection-operator publishes.
+func connector(name string, presets ...map[string]any) *unstructured.Unstructured {
+	c := object("airohq.dev/v1alpha1", "Connector", "", name)
+	c.Object["spec"] = map[string]any{"type": name}
+	var ps []any
+	for _, p := range presets {
+		ps = append(ps, p)
+	}
+	c.Object["status"] = map[string]any{"presets": ps}
+	return c
+}
+
+// slackConnector has Slack's presets as connection-operator publishes them.
+func slackConnector() *unstructured.Unstructured {
+	return connector("slack",
+		preset("mention", "Mentions of the app in channels, by people", `event.type == "app_mention" && event.senderkind == "human"`, "event.data.event.text", ""),
+		preset("thread", "The rest of a thread after a mention, by people", `event.type == "message" && event.data.event.channel_type != "im"`, `"In the thread: " + event.data.event.text`, "Never"),
+		preset("dm", "Direct messages to the app, by people", `event.type == "message" && event.data.event.channel_type == "im"`, "event.data.event.text", ""),
+		preset("all", "Every event, from people and other bots", "", "event.data.event.text", ""),
+	)
+}
+
+func connectionOf(tenant, name, connector string) *unstructured.Unstructured {
 	c := object("airohq.dev/v1alpha1", "Connection", "", name)
 	c.SetLabels(map[string]string{"airohq.dev/tenant": tenant})
-	c.Object["spec"] = map[string]any{"connector": "slack"}
+	c.Object["spec"] = map[string]any{"connectorRef": map[string]any{"name": connector}}
 	c.Object["status"] = map[string]any{
 		"account":    map[string]any{"name": "Acme"},
 		"reply":      map[string]any{"modes": []any{"channel", "thread"}, "default": "thread"},
 		"conditions": []any{map[string]any{"type": "Ready", "status": "True", "reason": "Installed"}},
 	}
 	return c
+}
+
+func slackConnection(tenant, name string) *unstructured.Unstructured {
+	return connectionOf(tenant, name, "slack")
 }
 
 func agentObject(name string) *unstructured.Unstructured {
@@ -49,7 +89,7 @@ func agentObject(name string) *unstructured.Unstructured {
 // cluster holds the objects, and answers each read of a Trigger with the
 // Ready condition the router would write.
 func cluster(ready map[string]any, objs ...client.Object) client.WithWatch {
-	return fake.NewClientBuilder().WithObjects(objs...).WithInterceptorFuncs(interceptor.Funcs{
+	return fake.NewClientBuilder().WithObjects(append(objs, slackConnector())...).WithInterceptorFuncs(interceptor.Funcs{
 		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
 			if err := c.Get(ctx, key, obj, opts...); err != nil {
 				return err
@@ -74,7 +114,8 @@ func trigger(t *testing.T, c client.Client, name string) map[string]any {
 }
 
 // A script takes the tenant's only Connection and the project's only
-// agent, and makes a Trigger for each kind of event the connector offers.
+// agent, and makes a Trigger for each preset of the connector with a
+// filter.
 func TestCreateInScript(t *testing.T) {
 	c := cluster(readyTrue, slackConnection("acme", "acme-slack"), slackConnection("other", "other-slack"), agentObject("assistant"))
 	var out bytes.Buffer
@@ -94,10 +135,13 @@ func TestCreateInScript(t *testing.T) {
 	if dm := trigger(t, c, "assistant-slack-dm"); !strings.Contains(dm["filter"].(string), `== "im"`) {
 		t.Errorf("dm spec = %v", dm)
 	}
+	all := object("triggers.airohq.dev/v1alpha1", "Trigger", "acme-web", "assistant-slack-all")
+	if err := c.Get(t.Context(), client.ObjectKeyFromObject(all), all); !apierrors.IsNotFound(err) {
+		t.Errorf("made the preset without a filter: %v", err)
+	}
 	for _, want := range []string{
-		"Created trigger acme-web/assistant-slack-mention: mentions in channels\n",
+		"Created trigger acme-web/assistant-slack-mention: mentions of the app in channels, by people\n",
 		"  connection: acme-slack\n  agent:      assistant\n  ready\n",
-		"/invite",
 	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output %q lacks %q", &out, want)
@@ -113,7 +157,7 @@ func TestCreateWizard(t *testing.T) {
 	var out, prompts bytes.Buffer
 	// Connection 2 (acme-support), agent 2 (helper), mentions only, the
 	// reply mode channel, and the suggested name.
-	answers := "2\n2\ny\nn\nn\n2\n\n"
+	answers := "2\n2\ny\nn\nn\n\n2\n\n"
 	w := wizard.Plain(t.Context(), strings.NewReader(answers), &prompts)
 	if err := create(t.Context(), &out, c, w, "acme", "acme-web", "", options{}); err != nil {
 		t.Fatalf("%v; prompts %q", err, &prompts)
@@ -122,7 +166,7 @@ func TestCreateWizard(t *testing.T) {
 	if spec["connectionRef"].(map[string]any)["name"] != "acme-support" || spec["reply"].(map[string]any)["mode"] != "channel" {
 		t.Errorf("spec = %v", spec)
 	}
-	for _, want := range []string{"acme-slack (slack, Acme)", "Answer mentions", "Follow the rest", "Answer direct messages", "thread (default)", "none (the agent answers nowhere)", "? Name [helper-support]"} {
+	for _, want := range []string{"acme-slack (slack, Acme)", "Send mentions of the app in channels, by people (mention)? (Y/n)", "Send the rest of a thread", "Send direct messages", "Send every event, from people and other bots (all)? (y/N)", "thread (default)", "none (the agent answers nowhere)", "? Name [helper-support]"} {
 		if !strings.Contains(prompts.String(), want) {
 			t.Errorf("prompts %q lack %q", &prompts, want)
 		}
@@ -164,7 +208,7 @@ func TestCreateInScriptNeedsAChoice(t *testing.T) {
 func TestCreateRefusesUnofferedEventsAndReply(t *testing.T) {
 	c := cluster(readyTrue, slackConnection("acme", "acme-slack"), agentObject("assistant"))
 	for o, want := range map[*options]string{
-		{on: []string{"push"}}:   "offers mention, thread, dm, all, or --filter",
+		{on: []string{"push"}}:   "--on push: connector slack of connection acme-slack offers mention, thread, dm, all, or use --filter",
 		{reply: "email"}:         "replies to thread, channel, or none",
 		{on: []string{"thread"}}: "",
 	} {
@@ -216,5 +260,48 @@ func TestCreateExistingCleansUp(t *testing.T) {
 	tr := object("triggers.airohq.dev/v1alpha1", "Trigger", "acme-web", "a-mention")
 	if err := c.Get(t.Context(), client.ObjectKeyFromObject(tr), tr); !apierrors.IsNotFound(err) {
 		t.Errorf("a-mention stays: %v", err)
+	}
+}
+
+// A connector whose only preset has no filter makes that one, and a
+// connector without presets needs --filter.
+func TestCreatePresetsOfOtherConnectors(t *testing.T) {
+	ci := connector("cloudevents", preset("all", "Every event, with the event as JSON as the message", "", "", ""))
+	hooks := connector("hooks")
+	c := cluster(readyTrue, ci, hooks, connectionOf("acme", "acme-ci", "cloudevents"), connectionOf("acme", "acme-hooks", "hooks"), agentObject("fixer"))
+	var out bytes.Buffer
+	if err := create(t.Context(), &out, c, nil, "acme", "acme-web", "", options{connection: "acme-ci"}); err != nil {
+		t.Fatal(err)
+	}
+	if spec := trigger(t, c, "fixer-ci"); spec["filter"] != nil || spec["message"] != nil {
+		t.Errorf("spec = %v", spec)
+	}
+	if !strings.Contains(out.String(), "Created trigger acme-web/fixer-ci: every event, with the event as JSON as the message\n") {
+		t.Errorf("output %q", &out)
+	}
+	err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "acme-web", "", options{connection: "acme-hooks"})
+	if err == nil || err.Error() != "connector hooks of connection acme-hooks offers no presets: choose the events with --filter" {
+		t.Fatalf("err = %v", err)
+	}
+	gone := connectionOf("acme", "acme-gone", "gone")
+	err = create(t.Context(), &bytes.Buffer{}, cluster(readyTrue, gone, agentObject("fixer")), nil, "acme", "acme-web", "", options{})
+	if err == nil || err.Error() != "connection acme-gone uses connector gone, which the cluster does not have" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// Declining every preset in the wizard asks for a filter of one's own.
+func TestCreateWizardOwnFilter(t *testing.T) {
+	c := cluster(readyTrue, slackConnection("acme", "acme-slack"), agentObject("assistant"))
+	var prompts bytes.Buffer
+	// No to each preset, a filter, and the default reply mode.
+	answers := "n\nn\nn\nn\n" + `event.type == "reaction_added"` + "\n\n"
+	w := wizard.Plain(t.Context(), strings.NewReader(answers), &prompts)
+	o := options{connection: "acme-slack", agent: "assistant"}
+	if err := create(t.Context(), &bytes.Buffer{}, c, w, "acme", "acme-web", "reactions", o); err != nil {
+		t.Fatalf("%v; prompts %q", err, &prompts)
+	}
+	if spec := trigger(t, c, "reactions"); spec["filter"] != `event.type == "reaction_added"` {
+		t.Errorf("spec = %v", spec)
 	}
 }

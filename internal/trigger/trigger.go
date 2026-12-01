@@ -14,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/spf13/cobra"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -54,64 +55,45 @@ var needsTriggers = ui.Requirements{Capabilities: []string{"agents", "connection
 // How long create waits for the router to read a new Trigger.
 var statusTimeout = 30 * time.Second
 
-// events is a kind of event a Trigger takes, as a person chooses it: the
-// filter, message and session of the Trigger it makes.
-type events struct {
-	// name is what --on takes, and the suffix of the Trigger's name when
-	// one command makes several.
-	name string
-	// question asks for it in the wizard, and about says what it is.
-	question, about string
-	filter, message string
-	// joinOnly: the Trigger only adds events to a session that another
-	// Trigger started (session.create: Never).
-	joinOnly bool
-}
+// custom is the name of the events a --filter of the person's own takes.
+const custom = "custom"
 
-// everyEvent takes all of a Connection's events, as a Trigger without a
-// filter does.
-var everyEvent = events{name: "all", about: "every event"}
-
-// connectorEvents are the kinds of event the connectors the platform
-// documents offer, as connection-operator's DESIGN.md pairs them: a mention
-// starts a thread's session, and a second Trigger takes the rest of the
-// thread into it. They are known by the connector's name until the
-// platform's Connector kind says a connector's type.
-var connectorEvents = map[string][]events{
-	"slack": {
-		{
-			name: "mention", question: "Answer mentions in channels?", about: "mentions in channels",
-			filter:  `event.type == "app_mention" && event.sender.kind == "human"`,
-			message: `event.data.event.text`,
-		},
-		{
-			name: "thread", question: "Follow the rest of a thread after a mention?", about: "the rest of a thread after a mention",
-			filter: `event.type == "message" && event.sender.kind == "human" && has(event.data.event.channel_type) && event.data.event.channel_type != "im"`,
-			// An empty answer posts nothing, so the agent can stay out of
-			// what people say to each other.
-			message:  `"A message in the thread. Answer only if it is meant for you, otherwise answer with nothing: " + event.data.event.text`,
-			joinOnly: true,
-		},
-		{
-			name: "dm", question: "Answer direct messages?", about: "direct messages",
-			filter:  `event.type == "message" && event.sender.kind == "human" && has(event.data.event.channel_type) && event.data.event.channel_type == "im"`,
-			message: `event.data.event.text`,
-		},
-	},
-}
-
-// offered returns the kinds of event a connector offers: its own, and
-// every event.
-func offered(connector string) []events {
-	return append(slices.Clone(connectorEvents[connector]), everyEvent)
-}
-
-func names(es []events) []string {
+func names(ps []connection.Preset) []string {
 	var n []string
-	for _, e := range es {
-		n = append(n, e.name)
+	for _, p := range ps {
+		n = append(n, p.Name)
 	}
 	return n
+}
+
+// about is a preset's description as part of a sentence.
+func about(p connection.Preset) string {
+	d := p.Description
+	if d == "" {
+		return p.Name
+	}
+	// Keep a name's capital, as in CloudEvents.
+	if r := []rune(d); len(r) > 1 && unicode.IsUpper(r[0]) && !unicode.IsUpper(r[1]) {
+		r[0] = unicode.ToLower(r[0])
+		d = string(r)
+	}
+	return d
+}
+
+// preferred are the presets a person most likely wants: those with a
+// filter. A preset without one takes every event, so it overlaps the
+// others, and is preferred only when no preset has a filter.
+func preferred(ps []connection.Preset) []connection.Preset {
+	var filtered []connection.Preset
+	for _, p := range ps {
+		if p.Filter != "" {
+			filtered = append(filtered, p)
+		}
+	}
+	if len(filtered) == 0 {
+		return ps
+	}
+	return filtered
 }
 
 // NewCommand returns the trigger resource commands. tenant returns the
@@ -157,12 +139,14 @@ to an agent in the project.
 On a terminal, airo asks for what the flags leave out: the connection, the
 agent, which events, where replies go, and the name.
 
---on chooses the events, one Trigger for each. For Slack: mention (mentions
-in channels), thread (the rest of a thread after a mention: it joins the
-mention's session and starts none), dm (direct messages), or all. The
-default is every kind the connector offers. With one kind the Trigger is
-named NAME; with several, NAME-<kind>, such as assistant-slack-mention.
-NAME defaults to <agent>-<connection without the tenant>.
+--on chooses the events from the presets of the connection's connector, one
+Trigger for each. Slack's are mention (mentions in channels), thread (the
+rest of a thread after a mention: it joins the mention's session and starts
+none), dm (direct messages) and all; airo connector describe NAME lists a
+connector's. The default is every preset with a filter, or every preset
+when none has one. With one preset the Trigger is named NAME; with
+several, NAME-<preset>, such as assistant-slack-mention. NAME defaults to
+<agent>-<connection without the tenant>.
 
 --filter takes a CEL expression instead, for one Trigger, and --message
 the text the agent gets. Other fields of a Trigger go in a file, for
@@ -181,7 +165,7 @@ project's only agent or its default.`,
 				return errors.New("no tenant selected: choose one with --tenant NAME or airo tenant NAME")
 			}
 			if o.message != "" && o.filter == "" {
-				return errors.New("--message goes with --filter: the kinds of --on have their own messages")
+				return errors.New("--message goes with --filter: the presets of --on have their own messages")
 			}
 			ns, _, err := flags.ToRawKubeConfigLoader().Namespace()
 			if err != nil {
@@ -208,16 +192,14 @@ project's only agent or its default.`,
 	}
 	cmd.Flags().StringVar(&o.connection, "connection", "", "the tenant's Connection whose events to take (default: the tenant's only one)")
 	cmd.Flags().StringVar(&o.agent, "agent", "", "the agent to send them to (default: the project's only one, or its default)")
-	cmd.Flags().StringSliceVar(&o.on, "on", nil, "the events, one Trigger for each: mention, thread, dm or all (default: every kind the connector offers)")
+	cmd.Flags().StringSliceVar(&o.on, "on", nil, "the connector's presets of events, one Trigger for each, such as mention,thread,dm for Slack (default: every preset with a filter)")
 	cmd.Flags().StringVar(&o.filter, "filter", "", "a CEL expression on event that chooses the events, for one Trigger")
 	cmd.Flags().StringVar(&o.message, "message", "", "with --filter, a CEL expression for the text the agent gets (default: the event as JSON)")
 	cmd.Flags().StringVar(&o.reply, "reply", "", "where the agent's answers go: one of the connection's reply modes, such as thread or channel, or none (default: the connection's default)")
 	cmd.MarkFlagsMutuallyExclusive("on", "filter")
 	generic.CompleteFlag(cmd, "connection", connection.Complete(flags, tenant))
 	generic.CompleteFlag(cmd, "agent", agent.CompleteAgents(flags))
-	generic.CompleteFlag(cmd, "on", func(prefix string) []string {
-		return generic.WithPrefix(names(offered("slack")), prefix)
-	})
+	generic.CompleteFlag(cmd, "on", connection.CompletePresets(flags))
 	dry = dryrun.AddFlags(cmd)
 	return cmd
 }
@@ -237,7 +219,15 @@ func create(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizar
 	if err != nil {
 		return err
 	}
-	kinds, err := chooseEvents(w, conn, o)
+	var offered []connection.Preset
+	if o.filter == "" {
+		connector, err := connection.ConnectorOf(ctx, c, tenant, conn)
+		if err != nil {
+			return err
+		}
+		offered = connector.Presets
+	}
+	kinds, err := chooseEvents(w, conn, offered, o)
 	if err != nil {
 		return err
 	}
@@ -249,7 +239,7 @@ func create(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizar
 		name = agentName + "-" + strings.TrimPrefix(conn.Name, tenant+"-")
 		if w != nil {
 			if len(kinds) > 1 {
-				w.Note("Each Trigger is named NAME-<kind>, such as " + name + "-" + kinds[0].name + ".")
+				w.Note("Each Trigger is named NAME-<preset>, such as " + name + "-" + kinds[0].Name + ".")
 			}
 			if name, err = w.Suggested("Name", name); err != nil {
 				return err
@@ -261,7 +251,7 @@ func create(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizar
 	for i, k := range kinds {
 		n := name
 		if len(kinds) > 1 {
-			n = name + "-" + k.name
+			n = name + "-" + k.Name
 		}
 		triggers[i] = build(ns, n, conn.Name, agentName, reply, k)
 	}
@@ -280,64 +270,77 @@ func create(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizar
 		return err
 	}
 	for i, t := range triggers {
-		fmt.Fprintf(out, "Created trigger %s/%s: %s\n", ns, t.GetName(), kinds[i].about)
+		fmt.Fprintf(out, "Created trigger %s/%s: %s\n", ns, t.GetName(), about(kinds[i]))
 	}
 	fmt.Fprintf(out, "  connection: %s\n", conn.Name)
 	fmt.Fprintf(out, "  agent:      %s\n", agentName)
 	if reply != "" {
 		fmt.Fprintf(out, "  reply:      %s\n", reply)
 	}
-	return waitReady(ctx, out, c, triggers, kinds)
+	return waitReady(ctx, out, c, triggers)
 }
 
-// chooseEvents returns the kinds of event to make Triggers for: the
-// flags', else the wizard's answers, else in a script every kind the
-// connector offers.
-func chooseEvents(w *wizard.Wizard, conn connection.Info, o options) ([]events, error) {
+// chooseEvents returns the presets to make Triggers for, of those the
+// connector offers: the flags', else the wizard's answers, else in a script
+// the preferred ones.
+func chooseEvents(w *wizard.Wizard, conn connection.Info, offered []connection.Preset, o options) ([]connection.Preset, error) {
 	if o.filter != "" {
-		return []events{{name: "custom", about: "events that pass the filter", filter: o.filter, message: o.message}}, nil
+		return []connection.Preset{{Name: custom, Description: "events that pass the filter", Filter: o.filter, Message: o.message}}, nil
 	}
-	own := connectorEvents[conn.Connector]
 	if len(o.on) > 0 {
-		var kinds []events
+		var kinds []connection.Preset
 		for _, on := range o.on {
-			i := slices.IndexFunc(offered(conn.Connector), func(e events) bool { return e.name == on })
+			i := slices.IndexFunc(offered, func(p connection.Preset) bool { return p.Name == on })
 			if i < 0 {
-				return nil, fmt.Errorf("--on %s: connection %s (connector %s) offers %s, or --filter", on, conn.Name, conn.Connector, strings.Join(names(offered(conn.Connector)), ", "))
+				return nil, fmt.Errorf("--on %s: connector %s of connection %s offers %s, or use --filter", on, conn.Connector, conn.Name, offers(offered))
 			}
-			kinds = append(kinds, offered(conn.Connector)[i])
+			kinds = append(kinds, offered[i])
 		}
 		return kinds, nil
 	}
 	if w == nil {
-		if len(own) == 0 {
-			return []events{everyEvent}, nil
+		if len(offered) == 0 {
+			return nil, fmt.Errorf("connector %s of connection %s offers no presets: choose the events with --filter", conn.Connector, conn.Name)
 		}
-		return own, nil
+		return preferred(offered), nil
 	}
-	if len(own) == 0 {
-		filter, err := w.Optional("Filter, a CEL expression on event (Enter for every event)")
-		if err != nil || filter == "" {
-			return []events{everyEvent}, err
+	if len(offered) == 0 {
+		filter, err := w.Required("Filter, a CEL expression on event")
+		if err != nil {
+			return nil, err
 		}
-		return chooseEvents(nil, conn, options{filter: filter})
+		return chooseEvents(nil, conn, nil, options{filter: filter})
 	}
+	def := preferred(offered)
 	for {
-		var kinds []events
-		for _, e := range own {
-			yes, err := w.Confirm(e.question, true)
+		var kinds []connection.Preset
+		for _, p := range offered {
+			yes, err := w.Confirm(fmt.Sprintf("Send %s (%s)?", about(p), p.Name), slices.Contains(def, p))
 			if err != nil {
 				return nil, err
 			}
 			if yes {
-				kinds = append(kinds, e)
+				kinds = append(kinds, p)
 			}
 		}
 		if len(kinds) > 0 {
 			return kinds, nil
 		}
-		w.Problem(errors.New("choose at least one kind of event"))
+		filter, err := w.Optional("Filter, a CEL expression on event (Enter to choose presets again)")
+		if err != nil {
+			return nil, err
+		}
+		if filter != "" {
+			return chooseEvents(nil, conn, nil, options{filter: filter})
+		}
 	}
+}
+
+func offers(ps []connection.Preset) string {
+	if len(ps) == 0 {
+		return "no presets"
+	}
+	return strings.Join(names(ps), ", ")
 }
 
 // chooseReply returns the reply mode to set, or empty for the connection's
@@ -357,7 +360,7 @@ func chooseReply(w *wizard.Wizard, conn connection.Info, mode string) (string, e
 		options = append(options, wizard.Option{Name: m})
 	}
 	options = append(options, wizard.Option{Name: replyNone, Note: "the agent answers nowhere"})
-	chosen, err := w.PickOption("reply mode", options, "")
+	chosen, err := w.PickOption("reply mode", options)
 	if err != nil || chosen == conn.ReplyModes[0] {
 		return "", err
 	}
@@ -366,7 +369,7 @@ func chooseReply(w *wizard.Wizard, conn connection.Info, mode string) (string, e
 
 // build returns a new Trigger with only the fields the choices set, so the
 // API's defaults decide the rest.
-func build(ns, name, conn, agentName, reply string, k events) *unstructured.Unstructured {
+func build(ns, name, conn, agentName, reply string, k connection.Preset) *unstructured.Unstructured {
 	t := &unstructured.Unstructured{}
 	t.SetGroupVersionKind(triggerGVK)
 	t.SetNamespace(ns)
@@ -375,14 +378,14 @@ func build(ns, name, conn, agentName, reply string, k events) *unstructured.Unst
 		"connectionRef": map[string]any{"name": conn},
 		"target":        map[string]any{"agentRef": map[string]any{"name": agentName}},
 	}
-	if k.filter != "" {
-		spec["filter"] = k.filter
+	if k.Filter != "" {
+		spec["filter"] = k.Filter
 	}
-	if k.message != "" {
-		spec["message"] = k.message
+	if k.Message != "" {
+		spec["message"] = k.Message
 	}
-	if k.joinOnly {
-		spec["session"] = map[string]any{"create": "Never"}
+	if k.SessionCreate != "" {
+		spec["session"] = map[string]any{"create": k.SessionCreate}
 	}
 	if reply != "" {
 		spec["reply"] = map[string]any{"mode": reply}
@@ -405,7 +408,7 @@ func cleanup(c client.Client, created []*unstructured.Unstructured) {
 // whose filter does not compile, fails the command and is deleted with the
 // others. One that waits for its Connection or Agent stays: it is ready
 // when they are.
-func waitReady(ctx context.Context, out io.Writer, c client.Client, triggers []*unstructured.Unstructured, kinds []events) error {
+func waitReady(ctx context.Context, out io.Writer, c client.Client, triggers []*unstructured.Unstructured) error {
 	waiting := map[string]string{}
 	for _, t := range triggers {
 		var r condition.Ready
@@ -433,9 +436,6 @@ func waitReady(ctx context.Context, out io.Writer, c client.Client, triggers []*
 	}
 	for _, message := range waiting {
 		fmt.Fprintf(out, "  waiting:    %s\n", message)
-	}
-	if slices.ContainsFunc(kinds, func(e events) bool { return e.name == "mention" }) {
-		fmt.Fprintln(out, "Invite the app to a channel, such as with /invite @Airo in Slack, then mention it.")
 	}
 	return nil
 }

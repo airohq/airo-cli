@@ -20,6 +20,7 @@ import (
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/airohq/airo-cli/internal/choice"
 	"github.com/airohq/airo-cli/internal/condition"
 	"github.com/airohq/airo-cli/internal/dryrun"
 	"github.com/airohq/airo-cli/internal/generic"
@@ -43,24 +44,12 @@ const tenantLabel = "airohq.dev/tenant"
 
 // Reasons of the Ready condition (connection-operator API v1alpha1).
 const (
-	reasonUnknownConnector = "UnknownConnector"
-	reasonDuplicate        = "Duplicate"
-	reasonTeamMismatch     = "TeamMismatch"
-	reasonScopesMissing    = "ScopesMissing"
+	reasonUnknownConnector  = "UnknownConnector"
+	reasonConnectorNotReady = "ConnectorNotReady"
+	reasonDuplicate         = "Duplicate"
+	reasonTeamMismatch      = "TeamMismatch"
+	reasonScopesMissing     = "ScopesMissing"
 )
-
-// knownConnectors are the connectors the platform documents. Connectors are
-// entries in connection-operator's configuration, which no client can read,
-// so the wizard offers these and takes any other name too. A name that no
-// connector has fails with the operator's list of the ones that exist.
-// A cluster-scoped Connector kind is planned; the wizard then offers the
-// cluster's Connectors instead.
-var knownConnectors = []wizard.Option{
-	{Name: "slack", Note: "a Slack workspace, through Airo's Slack app"},
-	{Name: "cloudevents", Note: "any system that sends CloudEvents over HTTP"},
-}
-
-const connectorSlack = "slack"
 
 // The Tenant capabilities the connection commands need
 // (DESIGN.md#capabilities-and-solutions).
@@ -109,6 +98,9 @@ func newCreateCommand(flags *genericclioptions.ConfigFlags, tenant func() string
 		Short: "Connect an external account, such as a Slack workspace",
 		Long: `Create makes a Connection for the tenant and shows its install link.
 
+The connectors are the cluster's Connectors, which whoever runs the
+platform adds: list them with airo connector list.
+
 On a terminal, airo asks for what the flags leave out: the connector and
 the name. It then offers to open the install link in your browser and waits
 until the account is connected. Ctrl-C stops the wait; the Connection stays,
@@ -116,7 +108,8 @@ and its install link works later too.
 
 A Connection's name starts with the tenant's name, and NAME defaults to
 <tenant>-<connector>, such as acme-slack.
-In scripts, give --connector; the command prints the install link and ends.`,
+In scripts, --connector defaults to the cluster's only connector; the
+command prints the install link and ends.`,
 		Example: `  airo connection create
   airo connection create --connector slack
   airo connection create acme-support --connector slack --slack-workspace T012AB3C4`,
@@ -127,9 +120,6 @@ In scripts, give --connector; the command prints the install link and ends.`,
 				return errors.New("no tenant selected: choose one with --tenant NAME or airo tenant NAME")
 			}
 			w := wizard.WithHeader(cmd, "Creating connection in tenant "+ui.Text(t))
-			if w == nil && o.connector == "" {
-				return fmt.Errorf("provide --connector, such as %s", connectorNames())
-			}
 			name := ""
 			if len(args) == 1 {
 				name = args[0]
@@ -150,25 +140,11 @@ In scripts, give --connector; the command prints the install link and ends.`,
 			return create(ctx, cmd.OutOrStdout(), dry.Client(c), w, t, name, o)
 		},
 	}
-	cmd.Flags().StringVar(&o.connector, "connector", "", "the integration to connect with, such as "+connectorNames())
-	cmd.Flags().StringVar(&o.slackWorkspace, "slack-workspace", "", "the ID of the only Slack workspace the install may choose, such as T012AB3C4")
-	generic.CompleteFlag(cmd, "connector", func(prefix string) []string {
-		names := make([]string, len(knownConnectors))
-		for i, k := range knownConnectors {
-			names[i] = k.Name
-		}
-		return generic.WithPrefix(names, prefix)
-	})
+	cmd.Flags().StringVar(&o.connector, "connector", "", "the cluster's Connector to connect with, such as slack (default: the cluster's only one)")
+	cmd.Flags().StringVar(&o.slackWorkspace, "slack-workspace", "", "for a connector of type slack, the ID of the only Slack workspace the install may choose, such as T012AB3C4")
+	generic.CompleteFlag(cmd, "connector", CompleteConnectors(flags))
 	dry = dryrun.AddFlags(cmd)
 	return cmd
-}
-
-func connectorNames() string {
-	names := make([]string, len(knownConnectors))
-	for i, k := range knownConnectors {
-		names[i] = k.Name
-	}
-	return strings.Join(names, " or ")
 }
 
 // checkName refuses a name the platform would refuse, before anything is
@@ -186,14 +162,17 @@ func checkName(tenant, name string) error {
 // create asks for what the flags leave out, creates the Connection, and
 // shows how to finish connecting the account.
 func create(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizard, tenant, name string, o options) error {
-	var err error
-	if o.connector == "" {
-		if o.connector, err = w.PickOption("connector", knownConnectors, "other (enter a connector's name)"); err != nil {
-			return err
-		}
+	var pick choice.Pick
+	if w != nil {
+		pick = w.Pick
 	}
-	if o.slackWorkspace != "" && o.connector != connectorSlack {
-		return fmt.Errorf("--slack-workspace is for the slack connector, not %s", o.connector)
+	connector, err := chooseConnector(ctx, c, tenant, o.connector, pick)
+	if err != nil {
+		return err
+	}
+	o.connector = connector.Name
+	if o.slackWorkspace != "" && connector.Type != typeSlack {
+		return fmt.Errorf("--slack-workspace is for a connector of type slack: %s is of type %s", connector.Name, connector.Type)
 	}
 	if name == "" {
 		name = tenant + "-" + o.connector
@@ -232,7 +211,8 @@ func create(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizar
 		return err
 	}
 	if s.reason == reasonUnknownConnector {
-		// The connector can't change, so the Connection is of no use.
+		// The Connector went away after airo read it. The connector can't
+		// change, so the Connection is of no use.
 		if err := c.Delete(context.WithoutCancel(ctx), conn); err != nil && !apierrors.IsNotFound(err) {
 			return fmt.Errorf("connection %s cannot connect: %s. Delete it with airo connection delete %s", name, s.message, name)
 		}
@@ -242,9 +222,10 @@ func create(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizar
 	switch {
 	case s.ready:
 		return nil
-	case s.installURL == "":
+	case s.installURL == "" || s.reason == reasonConnectorNotReady:
 		// Such as a cloudevents Connection whose token a platform admin
-		// writes.
+		// writes, or a Connector whose app is not set up yet: the
+		// Connection is ready when it is.
 		if s.message != "" {
 			fmt.Fprintf(out, "  waiting:   %s\n", s.message)
 		}
@@ -285,7 +266,7 @@ func build(tenant, name string, o options) *unstructured.Unstructured {
 	conn.SetGroupVersionKind(connectionGVK)
 	conn.SetName(name)
 	conn.SetLabels(map[string]string{tenantLabel: tenant})
-	spec := map[string]any{"connector": o.connector}
+	spec := map[string]any{"connectorRef": map[string]any{"name": o.connector}}
 	if o.slackWorkspace != "" {
 		spec["slack"] = map[string]any{"teamID": o.slackWorkspace}
 	}

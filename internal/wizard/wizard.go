@@ -207,34 +207,15 @@ func (o Option) label() string {
 }
 
 // PickOption is Pick for options with notes, and returns the chosen name.
-// A non-empty other adds a last entry with that label, which asks for a
-// name of the person's own: for a list that may be incomplete, such as what
-// a platform documents of its configuration. Leaving that question goes
-// back to the list.
-func (w *Wizard) PickOption(noun string, options []Option, other string) (string, error) {
-	labels := make([]string, 0, len(options)+1)
+func (w *Wizard) PickOption(noun string, options []Option) (string, error) {
+	labels := make([]string, 0, len(options))
 	byLabel := make(map[string]string, len(options))
 	for _, o := range options {
 		labels = append(labels, o.label())
 		byLabel[o.label()] = o.Name
 	}
-	if other != "" {
-		labels = append(labels, other)
-	}
-	for {
-		chosen, err := w.Pick(noun, labels)
-		if err != nil {
-			return "", err
-		}
-		if name, ok := byLabel[chosen]; ok {
-			return name, nil
-		}
-		name, err := w.Required(strings.ToUpper(noun[:1]) + noun[1:])
-		if Canceled(err) && ui.Styled(w.out) {
-			continue
-		}
-		return name, err
-	}
+	chosen, err := w.Pick(noun, labels)
+	return byLabel[chosen], err
 }
 
 func (w *Wizard) ask(label string) (string, error) {
