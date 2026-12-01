@@ -46,6 +46,13 @@ coding agents and people changing this repository; keep it short.
   it is the command's task, as `airo agent skill` changes an Agent's skills.
   Then change only those fields.
 - **A change in behavior updates the README in the same change.**
+- **Follow [CONTRIBUTING.md](CONTRIBUTING.md).** Read it before writing a
+  commit, pull request, issue or comment. This repository is public: name
+  no customer, tenant or person, and describe no security weakness that is
+  not fixed and released. A reviewer checks every change, including its
+  commit messages and pull request description, against CONTRIBUTING.md
+  as well as this file and DESIGN.md, and reports a breach as a finding
+  to fix before merge.
 
 ## Command design
 
