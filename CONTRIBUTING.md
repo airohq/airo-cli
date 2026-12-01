@@ -8,7 +8,7 @@ Thanks for helping with `airo`. Before you change code, read
 
 - Keep a pull request to one change, and update the [README](README.md)
   when behavior changes.
-- Run the checks below; CI runs the same.
+- Run the checks below; CI runs them too.
 
 ```sh
 go mod tidy -diff
