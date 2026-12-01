@@ -1,20 +1,23 @@
 # A change to a path listed here waits for its owner's review before it
-# merges. The reviewer agent reads this file, requests the review and
-# assigns the PR. The last matching pattern wins.
+# merges. The last matching pattern wins.
 
-# Merging doesn't release: a person tags each release. So the reviewer and
-# security-auditor agents review most changes alone.
+# Everything else merges once the agents and CI pass it. When an agent finds
+# that a change needs a person, its check asks them to endorse it, and the
+# pull request waits for their approval.
 *
 
-# How airo signs people in and handles their tokens, and the tunnel that
-# exposes their machine, are reviewed by a person.
-/internal/login/    @ernoaapa
-/internal/bearer/   @ernoaapa
-/internal/tunnel/   @ernoaapa
+# How the agents work: their config and instructions.
+/.adlc/     @ernoaapa
+/AGENTS.md  @ernoaapa
 
-# The release and CI.
-/.goreleaser.yaml   @ernoaapa
-/.github/           @ernoaapa
+# CI, checks and releases.
+/.github/          @ernoaapa
+/.goreleaser.yaml  @ernoaapa
 
-/CODEOWNERS         @ernoaapa
-/.adlc/             @ernoaapa
+# Sign-in, tokens and tunnels.
+/internal/login/   @ernoaapa
+/internal/bearer/  @ernoaapa
+/internal/tunnel/  @ernoaapa
+/SECURITY.md       @ernoaapa
+
+/CODEOWNERS  @ernoaapa
