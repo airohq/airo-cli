@@ -158,7 +158,7 @@ func (s *Selection) Resolve(cmd *cobra.Command, args []string, flags *genericcli
 		return nil
 	}
 	// These nouns print usage without contacting the platform.
-	if cmd == top && (top.Name() == "agent" || top.Name() == "session") {
+	if cmd == top && (top.Name() == "agent" || top.Name() == "session" || top.Name() == "connection") {
 		return nil
 	}
 	if cmd.CommandPath() == "airo agent skill search" || cmd.CommandPath() == "airo agent skill" {
@@ -193,7 +193,8 @@ func (s *Selection) Resolve(cmd *cobra.Command, args []string, flags *genericcli
 			}
 		}
 	}
-	if top.Name() == "status" {
+	// A Connection belongs to the whole tenant, so it needs no project.
+	if top.Name() == "status" || top.Name() == "connection" {
 		return nil
 	}
 	// -A lists every project of the tenant: the list keeps to it

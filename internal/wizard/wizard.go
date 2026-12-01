@@ -89,6 +89,18 @@ func (w *Wizard) Required(label string) (string, error) {
 	}
 }
 
+// Suggested is Required with an answer filled in, to keep with Enter or to
+// change, such as a name made from earlier answers.
+func (w *Wizard) Suggested(label, suggestion string) (string, error) {
+	for {
+		answer, err := w.Edit(label, suggestion)
+		if err != nil || answer != "" {
+			return answer, err
+		}
+		fmt.Fprintln(w.out, "Enter a value.")
+	}
+}
+
 // Optional asks a question that an empty answer skips.
 func (w *Wizard) Optional(label string) (string, error) {
 	return w.ask(label + " (Enter to skip)")
@@ -178,6 +190,51 @@ func (w *Wizard) PickLinked(label string, names, pages []string) (string, error)
 		return "", errCanceled
 	}
 	return name, err
+}
+
+// Option is a choice with a short note on what it is, which the picker
+// shows beside the name.
+type Option struct {
+	Name, Note string
+}
+
+// label is the option as the picker shows it.
+func (o Option) label() string {
+	if o.Note == "" {
+		return o.Name
+	}
+	return o.Name + " (" + o.Note + ")"
+}
+
+// PickOption is Pick for options with notes, and returns the chosen name.
+// A non-empty other adds a last entry with that label, which asks for a
+// name of the person's own: for a list that may be incomplete, such as what
+// a platform documents of its configuration. Leaving that question goes
+// back to the list.
+func (w *Wizard) PickOption(noun string, options []Option, other string) (string, error) {
+	labels := make([]string, 0, len(options)+1)
+	byLabel := make(map[string]string, len(options))
+	for _, o := range options {
+		labels = append(labels, o.label())
+		byLabel[o.label()] = o.Name
+	}
+	if other != "" {
+		labels = append(labels, other)
+	}
+	for {
+		chosen, err := w.Pick(noun, labels)
+		if err != nil {
+			return "", err
+		}
+		if name, ok := byLabel[chosen]; ok {
+			return name, nil
+		}
+		name, err := w.Required(strings.ToUpper(noun[:1]) + noun[1:])
+		if Canceled(err) && ui.Styled(w.out) {
+			continue
+		}
+		return name, err
+	}
 }
 
 func (w *Wizard) ask(label string) (string, error) {

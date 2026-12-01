@@ -404,7 +404,7 @@ server-side apply with the field manager `airo`.
 
 **Every command that creates or changes resources takes `--dry-run`**, as
 kubectl's do: `agent create`, `agent update`, `agent serve`, `agent skill
-add`, `upgrade` and `remove`, `project create`, `tunnel` and `tunnel
+add`, `upgrade` and `remove`, `project create`, `connection create`, `tunnel` and `tunnel
 create`. Add `-o yaml` or `-o json` to see the resources themselves, as the
 command would send them, in the order it would create them. It is a way to
 learn what a command means in Kubernetes terms:
@@ -1217,6 +1217,76 @@ airo tunnel 3000 --name my-app        # serves it, and leaves it on exit
 airo tunnel list
 airo tunnel delete my-app
 ```
+
+## Connection
+
+Required capabilities: connections
+
+**`airo connection create` connects an account in an external system, such
+as a Slack workspace, for the whole tenant.** Every project of the tenant
+can use it, as Triggers do. On a terminal it asks for what the flags leave
+out, offers to open the install link in your browser, and waits until the
+account is connected.
+
+```sh
+airo connection create                        # open the creation wizard
+airo connection create --connector slack      # name it acme-slack, print the install link
+airo connection list
+airo connection get acme-slack
+airo connection delete acme-slack
+```
+
+```text
+Creating connection in tenant acme
+
+? Choose a connector › slack (a Slack workspace, through Airo's Slack app)
+? Name › acme-slack
+Created connection acme-slack in tenant acme
+  connector: slack
+  install:   https://connect.example.com/connections/acme-slack/install
+? Open the install link in your browser? (Y/n) › y
+Waiting for the install to finish. Ctrl-C stops waiting; the connection stays and the link keeps working.
+  ready
+  account:   Acme
+```
+
+| Argument or flag | Default | Meaning |
+| --- | --- | --- |
+| `NAME` | `<tenant>-<connector>` | The Connection's name, which starts with the tenant's name and a hyphen |
+| `--connector` | asked on a terminal, required in scripts | The integration to connect with, such as `slack` or `cloudevents` (`spec.connector`). It can't change later |
+| `--slack-workspace` | any | The ID of the only Slack workspace the install may choose, such as `T012AB3C4` (`spec.slack.teamID`) |
+
+**A Connection is cluster-scoped and belongs to the tenant**, so the command
+needs a tenant but no project. It creates only the fields the flags set,
+and the tenant's label:
+
+```sh
+airo apply -f - <<EOF
+apiVersion: airohq.dev/v1alpha1
+kind: Connection
+metadata:
+  name: acme-slack
+  labels:
+    airohq.dev/tenant: acme
+spec:
+  connector: slack
+EOF
+```
+
+**The wizard offers the connectors the platform documents, and takes any
+other name.** Connectors are entries in the platform's configuration, which
+no client can read. A name that no connector has fails with the platform's
+list of the ones that exist, and airo deletes that Connection, because its
+connector can't change.
+
+**In a script the command prints the install link and ends.** Open it to
+finish; the same link reconnects the account later, such as after the app
+was removed from the workspace. A `cloudevents` Connection prints its
+webhook instead, and waits for its token from a platform administrator.
+`airo connection describe NAME` shows the Ready reason and its events.
+
+`airo connection` names the kind `connections.airohq.dev`, because another
+group serves a kind named Connection too.
 
 ## Develop
 

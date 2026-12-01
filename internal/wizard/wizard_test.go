@@ -34,6 +34,27 @@ func TestPlainQuestions(t *testing.T) {
 	}
 }
 
+func TestPickOptionAndSuggested(t *testing.T) {
+	var out bytes.Buffer
+	w := Plain(t.Context(), strings.NewReader("1\n2\nmine\n\nchanged\n"), &out)
+	options := []Option{{Name: "slack", Note: "a Slack workspace"}}
+	if got, err := w.PickOption("connector", options, "other"); err != nil || got != "slack" {
+		t.Fatalf("first = %q, %v", got, err)
+	}
+	if got, err := w.PickOption("connector", options, "other"); err != nil || got != "mine" {
+		t.Fatalf("other = %q, %v", got, err)
+	}
+	if got, err := w.Suggested("Name", "acme-slack"); err != nil || got != "acme-slack" {
+		t.Fatalf("kept = %q, %v", got, err)
+	}
+	if got, err := w.Suggested("Name", "acme-slack"); err != nil || got != "changed" {
+		t.Fatalf("changed = %q, %v", got, err)
+	}
+	if !strings.Contains(out.String(), "slack (a Slack workspace)") || !strings.Contains(out.String(), "? Connector (required) › ") {
+		t.Errorf("prompts %q", &out)
+	}
+}
+
 func TestQuestionUsesChatAccent(t *testing.T) {
 	q := &question{input: textinput.New(), label: "Name (required)"}
 	q.Update(tea.ColorProfileMsg{Profile: colorprofile.TrueColor})

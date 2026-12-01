@@ -151,6 +151,7 @@ func TestWritesHaveADryRun(t *testing.T) {
 		"airo project create": true, "airo tunnel": true, "airo tunnel create": true,
 		"airo create": true, "airo agent delete": true, "airo project delete": true,
 		"airo tenant delete": true, "airo tunnel delete": true,
+		"airo connection create": true, "airo connection delete": true,
 		"airo": true, // for airo KIND delete NAME
 	}
 	var walk func(*cobra.Command)
@@ -204,6 +205,8 @@ func TestHelpNamesRequiredCapabilities(t *testing.T) {
 		"airo session cancel":      "agents",
 		"airo tunnel":              "tunnels",
 		"airo tunnel create":       "tunnels",
+		"airo connection":          "connections",
+		"airo connection create":   "connections",
 	}
 	var walk func(*cobra.Command)
 	walk = func(cmd *cobra.Command) {

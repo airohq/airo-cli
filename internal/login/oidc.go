@@ -11,13 +11,13 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
 	"golang.org/x/oauth2"
+
+	"github.com/airohq/airo-cli/internal/ui"
 )
 
 // oidc is the platform's sign-in: the issuer the API server trusts and the
@@ -134,7 +134,7 @@ func signIn(ctx context.Context, cfg *oauth2.Config, prompt io.Writer) (*oauth2.
 		url = da.VerificationURI
 	}
 	fmt.Fprintf(prompt, "Open %s\nand confirm the code %s\n", url, da.UserCode)
-	openBrowser(url)
+	ui.OpenBrowser(url)
 	tok, err := cfg.DeviceAccessToken(ctx, da)
 	if err != nil {
 		return nil, fmt.Errorf("sign in: %w", err)
@@ -237,13 +237,4 @@ func expiry(jwt string) (time.Time, error) {
 		return time.Time{}, errors.New("the token has no exp claim")
 	}
 	return time.Unix(claims.Exp, 0), nil
-}
-
-// openBrowser is a convenience: the URL is printed too.
-func openBrowser(url string) {
-	name := "xdg-open"
-	if runtime.GOOS == "darwin" {
-		name = "open"
-	}
-	_ = exec.Command(name, url).Start()
 }
