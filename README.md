@@ -104,6 +104,11 @@ account next to the first. The browser remembers who signed in last, so use
 a private window to sign in as another person. `airo login --account NAME`
 signs in again as that account only, and refuses anyone else.
 
+**An account is named after your email address.** `airo login --name admin`
+names it `admin` instead, and a later `airo login --name NAME` renames it.
+Signing in again without `--name` keeps the name. Another person's account
+keeps its name: choose another one.
+
 **Each tenant your account belongs to is added**, and each remembers its
 project. With several, `airo login` asks which one to work in, with the last
 one marked. In scripts, use `airo login --tenant NAME`; without a terminal, a
@@ -170,7 +175,8 @@ choose one with `airo project`. You can list or create projects before choosing 
 
 For a single resource operation, `--tenant` uses that tenant's remembered
 project and `--project` overrides it. The next command uses your saved selection.
-For a cluster-wide list, use `-A` on its own. Airo checks project ownership
+`-A` lists every project of the tenant, and `-T` every tenant
+([Resources](#resources)). Airo checks project ownership
 using the platform's tenant label. The cluster
 authorizes every request as your signed-in identity.
 
@@ -345,9 +351,24 @@ opens again with the reason at the top; when the object changed meanwhile,
 your version stays in a temporary file. `-o json` edits JSON instead, and
 `--output-patch` prints the patch that was sent.
 
+**A list keeps to your tenant.** An account that belongs to several tenants
+may read all of them, and the platform answers a list with every one's
+objects. `list`, and `get` without a name, show only what belongs to the
+selected tenant: a namespaced object in one of its projects, and a
+cluster-scoped object whose `airohq.dev/tenant` label names it, or that no
+tenant owns. `-A` (`--all-projects`, or kubectl's `--all-namespaces`) lists
+every project of the tenant, with a `PROJECT` column. `-T`
+(`--all-tenants`) lists every tenant you may read, with a `TENANT` column;
+both together list everything. `get NAME` shows the named object wherever
+it belongs. An account without a tenant, such as a platform admin's, lists
+as kubectl does.
+
 ```sh
 airo agent list                    # in your project
-airo agent list -A                 # in every namespace you may read
+airo agent list -A                 # in every project of your tenant
+airo agent list -A -T              # in every project of every tenant
+airo connections.airohq.dev list   # your tenant's connections
+airo connections.airohq.dev list -T  # every tenant's, with a TENANT column
 airo agent get my-agent            # one row
 airo agent get my-agent -o yaml    # the whole resource, or -o json
 airo agent describe my-agent       # details and related events

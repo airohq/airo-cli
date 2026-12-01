@@ -34,8 +34,10 @@ func Owner(root *cobra.Command, flags *genericclioptions.ConfigFlags, word strin
 		if !PrepareCompletion(flags) {
 			return nil
 		}
-	} else if completionScope != nil && completionScope(flags) != nil {
-		return nil
+	} else if completionScope != nil {
+		if _, err := completionScope(flags); err != nil {
+			return nil
+		}
 	}
 	m, err := mapping(flags, word)
 	if err != nil {

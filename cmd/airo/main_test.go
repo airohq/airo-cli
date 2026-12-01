@@ -18,17 +18,18 @@ func TestHelpAndGlobalOptions(t *testing.T) {
 		{
 			[]string{"-h"},
 			[]string{"Usage:\n  airo [resource] [verb] [options]\n", "  airo login", "  airo project list", "  airo agent list",
-				"Resource Commands:", "  agent ", "  session ", "  tunnel ",
+				"Resource Commands:", "  agent ", "  tunnel ",
+				"Chat Commands:", "  chat ", "  session ",
 				"Authentication Commands:", "  login ", "  whoami ",
 				"Configuration Commands:", "  project ", "  status ", "  tenant ",
 				"Advanced Commands:", "  apply ", "  completion ",
-				"Other Commands:", "  chat ", "  help ", "  options ", "  version ", "airo options"},
+				"Other Commands:", "  help ", "  options ", "  version ", "airo options"},
 			// Like kubectl's, the root's help lists no flags.
 			[]string{"--kubeconfig", "modelconfig", "credential", "airo [command]\n", "Flags:", "--output", "-h, --help"},
 		},
 		{
 			[]string{"agents", "list", "-h"},
-			[]string{"airo agent list", "--all-namespaces", "--output", "airo options"},
+			[]string{"airo agent list", "--all-projects", "--all-tenants", "--output", "airo options"},
 			[]string{"--kubeconfig"},
 		},
 		{

@@ -24,7 +24,7 @@ import (
 	"github.com/airohq/airo-cli/internal/generic"
 )
 
-const tenantLabel = "capsule.clastix.io/tenant"
+const tenantLabel = generic.ProjectTenantLabel
 const tenantExtension = "airohq.dev/tenant"
 
 func storedTenant(c *clientcmdapi.Context) (string, error) {
@@ -167,10 +167,11 @@ func (s *Selection) Resolve(cmd *cobra.Command, args []string, flags *genericcli
 	if cmd == cmd.Root() && len(args) <= 1 {
 		return nil
 	}
-	cfg, base, created, explicit, err := s.fromKubeconfig(flags)
+	cfg, base, created, err := s.fromKubeconfig(flags)
 	if err != nil {
 		return err
 	}
+	cmd.SetContext(generic.WithTenant(cmd.Context(), s.Tenant))
 	switch top.Name() {
 	case "whoami", "tenant", "project", "api-resources":
 		// Tenant and project operations can run before the first project exists.
@@ -195,11 +196,9 @@ func (s *Selection) Resolve(cmd *cobra.Command, args []string, flags *genericcli
 	if top.Name() == "status" {
 		return nil
 	}
-	all, _ := cmd.Flags().GetBool("all-namespaces")
-	if all {
-		if explicit {
-			return fmt.Errorf("choose either a tenant or a cluster-wide list with -A")
-		}
+	// -A lists every project of the tenant: the list keeps to it
+	// (generic.WithTenant), so it needs no project.
+	if all, _ := cmd.Flags().GetBool(generic.AllProjectsFlag); all {
 		return nil
 	}
 	if s.Tenant != "" {
@@ -224,29 +223,28 @@ func (s *Selection) Resolve(cmd *cobra.Command, args []string, flags *genericcli
 
 // fromKubeconfig chooses the account's context, tenant and project from the
 // kubeconfig alone. It leaves the tenant empty when none is selected, and
-// reports whether the tenant's context is new and whether --tenant chose it.
-func (s *Selection) fromKubeconfig(flags *genericclioptions.ConfigFlags) (cfg *clientcmdapi.Config, base string, created, explicit bool, err error) {
+// reports whether the tenant's context is new.
+func (s *Selection) fromKubeconfig(flags *genericclioptions.ConfigFlags) (cfg *clientcmdapi.Config, base string, created bool, err error) {
 	cfg, err = flags.ToRawKubeConfigLoader().ConfigAccess().GetStartingConfig()
 	if err != nil {
-		return nil, "", false, false, err
+		return nil, "", false, err
 	}
 	if err := selectAccount(cfg, flags); err != nil {
-		return nil, "", false, false, err
+		return nil, "", false, err
 	}
 	base = selectedContext(cfg, flags)
 	// Pin the sign-in for the entire request, including when another
 	// terminal switches the kubeconfig's current context mid-command.
 	*flags.Context = base
-	explicit = s.Tenant != ""
-	if !explicit {
+	if s.Tenant == "" {
 		s.Tenant, err = storedTenant(cfg.Contexts[base])
 		if err != nil || s.Tenant == "" {
-			return cfg, base, false, false, err
+			return cfg, base, false, err
 		}
 	}
 	name, created, err := tenantContext(cfg, base, s.Tenant)
 	if err != nil {
-		return nil, "", false, false, err
+		return nil, "", false, err
 	}
 	if !created {
 		*flags.Context = name
@@ -255,17 +253,18 @@ func (s *Selection) fromKubeconfig(flags *genericclioptions.ConfigFlags) (cfg *c
 	if *flags.Namespace != "" {
 		s.project = *flags.Namespace
 	}
-	return cfg, base, created, explicit, nil
+	return cfg, base, created, nil
 }
 
 // CompletionScope selects the context and project for a shell completion
-// from the kubeconfig alone, without the checks Resolve asks the cluster for.
-func (s *Selection) CompletionScope(flags *genericclioptions.ConfigFlags) error {
-	if _, _, _, _, err := s.fromKubeconfig(flags); err != nil || s.Tenant == "" {
-		return err
+// from the kubeconfig alone, without the checks Resolve asks the cluster for,
+// and returns the tenant its lists keep to.
+func (s *Selection) CompletionScope(flags *genericclioptions.ConfigFlags) (string, error) {
+	if _, _, _, err := s.fromKubeconfig(flags); err != nil || s.Tenant == "" {
+		return "", err
 	}
 	*flags.Namespace = s.project
-	return nil
+	return s.Tenant, nil
 }
 
 // selectAccount turns --account, which is kubectl's --user, into the

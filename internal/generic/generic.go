@@ -89,13 +89,32 @@ func addReadFlags(cmd *cobra.Command) *get.GetOptions {
 	o.PrintFlags.AddFlags(cmd)
 	cmdutil.AddLabelSelectorFlagVar(cmd, &o.LabelSelector)
 	cmd.Flags().StringVar(&o.FieldSelector, "field-selector", "", "filter by fields supported by the API")
-	cmd.Flags().BoolVarP(&o.AllNamespaces, "all-namespaces", "A", false, "list across all namespaces")
+	// kubectl's --all-namespaces is --all-projects, as --namespace is
+	// --project: the root normalizes the name.
+	cmd.Flags().BoolVarP(&o.AllNamespaces, AllProjectsFlag, "A", false, "list in every project of the tenant")
+	cmd.Flags().BoolP(allTenantsFlag, "T", false, "list in every tenant you may read, with a TENANT column")
 	return o
 }
 
+// AllProjectsFlag lists a namespaced kind in every project of the tenant.
+const AllProjectsFlag = "all-projects"
+
 // read passes kubectl the same resource and optional name as kubectl get.
+// A list keeps to the tenant unless --all-tenants says otherwise.
 func read(cmd *cobra.Command, flags *genericclioptions.ConfigFlags, o *get.GetOptions, args []string) error {
-	o.IOStreams = genericiooptions.IOStreams{In: cmd.InOrStdin(), Out: cmd.OutOrStdout(), ErrOut: cmd.ErrOrStderr()}
+	out := cmd.OutOrStdout()
+	if len(args) == 1 {
+		allTenants, _ := cmd.Flags().GetBool(allTenantsFlag)
+		restore, err := scopeToTenant(cmd.Context(), flags, allTenants)
+		if err != nil {
+			return err
+		}
+		defer restore()
+		if o.AllNamespaces && (o.PrintFlags.OutputFormat == nil || *o.PrintFlags.OutputFormat == "" || *o.PrintFlags.OutputFormat == "wide") {
+			out = &projectHeader{w: out}
+		}
+	}
+	o.IOStreams = genericiooptions.IOStreams{In: cmd.InOrStdin(), Out: out, ErrOut: cmd.ErrOrStderr()}
 	f := cmdutil.NewFactory(flags)
 	if err := o.Complete(f, cmd, args); err != nil {
 		return err
