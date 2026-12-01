@@ -404,7 +404,7 @@ server-side apply with the field manager `airo`.
 
 **Every command that creates or changes resources takes `--dry-run`**, as
 kubectl's do: `agent create`, `agent update`, `agent serve`, `agent skill
-add`, `upgrade` and `remove`, `project create`, `connection create`, `tunnel` and `tunnel
+add`, `upgrade` and `remove`, `project create`, `connection create`, `trigger create`, `tunnel` and `tunnel
 create`. Add `-o yaml` or `-o json` to see the resources themselves, as the
 command would send them, in the order it would create them. It is a way to
 learn what a command means in Kubernetes terms:
@@ -1287,6 +1287,74 @@ webhook instead, and waits for its token from a platform administrator.
 
 `airo connection` names the kind `connections.airohq.dev`, because another
 group serves a kind named Connection too.
+
+## Trigger
+
+Required capabilities: agents, connections, triggers
+
+**`airo trigger create` sends a Connection's events, such as mentions in
+Slack, to an agent in your project**, and the agent's answers go back where
+the event came from. On a terminal it asks for the connection, the agent,
+which events, where replies go, and the name.
+
+```sh
+airo trigger create                                              # open the creation wizard
+airo trigger create --connection acme-slack --agent assistant    # every kind Slack offers
+airo trigger create helper --connection acme-slack --agent helper --on mention --reply channel
+airo trigger create ci --connection acme-ci --agent fixer --filter 'event.type == "build.failed"'
+airo trigger list
+airo trigger describe assistant-slack-mention                    # Events: Sent, Replied, TaskCompleted
+```
+
+```text
+Creating trigger in project acme-web
+
+? Choose a connection › acme-slack (slack, Acme)
+? Choose an agent › assistant (default)
+? Answer mentions in channels? (Y/n) › y
+? Follow the rest of a thread after a mention? (Y/n) › y
+? Answer direct messages? (Y/n) › y
+? Choose a reply mode › thread (default)
+Each Trigger is named NAME-<kind>, such as assistant-slack-mention.
+? Name › assistant-slack
+Created trigger acme-web/assistant-slack-mention: mentions in channels
+Created trigger acme-web/assistant-slack-thread: the rest of a thread after a mention
+Created trigger acme-web/assistant-slack-dm: direct messages
+  connection: acme-slack
+  agent:      assistant
+  ready
+Invite the app to a channel, such as with /invite @Airo in Slack, then mention it.
+```
+
+| Argument or flag | Default | Meaning |
+| --- | --- | --- |
+| `NAME` | `<agent>-<connection without the tenant>` | The Trigger's name, or with several kinds of event the start of each name, followed by `-<kind>` |
+| `--connection` | the tenant's only one | The tenant's Connection whose events to take (`spec.connectionRef`) |
+| `--agent` | the project's only one, or its default | The agent that gets them (`spec.target.agentRef`) |
+| `--on` | every kind the connector offers | The events, one Trigger for each: `mention`, `thread`, `dm` or `all` |
+| `--filter` | | A CEL expression on `event` instead of `--on`, for one Trigger (`spec.filter`) |
+| `--message` | the event as JSON | With `--filter`, a CEL expression for the text the agent gets (`spec.message`) |
+| `--reply` | the connection's default | Where answers go: one of the Connection's reply modes, such as `thread` or `channel`, or `none` (`spec.reply.mode`) |
+
+**Each kind of event is one Trigger, as the platform pairs them for Slack:**
+
+| `--on` | Takes | Session |
+| --- | --- | --- |
+| `mention` | A person's mention of the app in a channel | The thread, which the mention starts |
+| `thread` | A person's message in a thread outside DMs | Joins the thread's session when a mention started one (`session.create: Never`); the agent answers only when the message is meant for it |
+| `dm` | A person's direct message to the app | The DM |
+| `all` | Every event of the Connection | The event's conversation |
+
+The kinds of `mention`, `thread` and `dm` are Slack's. A Connection of
+another connector offers `all`, and the wizard asks for a filter instead.
+The other fields of a Trigger, such as `limits`, go in a file for `airo
+apply -f`.
+
+**The command waits until the trigger router has read the Triggers.** A
+Trigger that waits for its Connection or agent, such as before the app is
+installed, stays and shows why, and is ready once they are. A Trigger the
+router refuses, such as one whose filter does not compile, fails the
+command, and airo deletes the Triggers it created.
 
 ## Develop
 

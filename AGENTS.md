@@ -20,6 +20,9 @@ coding agents and people changing this repository; keep it short.
 | `internal/bearer` | The signed-in person's token, for a call to a component's own API |
 | `internal/ui` | Terminal detection, colour roles and Markdown rendering shared by commands |
 | `internal/connection` | `airo connection`: the tenant's Connections to external accounts, and the create wizard |
+| `internal/trigger` | `airo trigger`: Triggers that send a Connection's events to an agent, and the create wizard |
+| `internal/choice` | Resolving a resource a command refers to: the flag's name, a picker, or the only one or the default |
+| `internal/condition` | Reading a resource's Ready condition and waiting for it |
 | `internal/tunnel` | `airo tunnel`: the Tunnel resource and the client connection |
 | `.goreleaser.yaml` | The release: binaries and the Homebrew cask |
 | `.github` | The workflows `CI` and `Release`, and Dependabot |

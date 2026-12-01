@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/airohq/airo-cli/internal/bearer"
+	"github.com/airohq/airo-cli/internal/choice"
 	"github.com/airohq/airo-cli/internal/generic"
 	"github.com/airohq/airo-cli/internal/picker"
 	"github.com/airohq/airo-cli/internal/ui"
@@ -263,7 +264,7 @@ func pick(ctx context.Context, c client.Client, ns, name string, ask func([]stri
 	case len(names) == 1:
 		return names[0], nil
 	}
-	if d := newestDefault(items, defaultAnnotation); d != nil {
+	if d := choice.NewestDefault(items, defaultAnnotation); d != nil {
 		return d.GetName(), nil
 	}
 	if ask != nil {

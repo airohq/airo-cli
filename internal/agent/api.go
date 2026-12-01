@@ -12,6 +12,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/airohq/airo-cli/internal/bearer"
+	"github.com/airohq/airo-cli/internal/choice"
 )
 
 // API is the agents' API of one project, as the signed-in person. It is what
@@ -74,6 +75,20 @@ func (a *API) Agents(ctx context.Context, name string) ([]string, error) {
 	}
 	sort.Strings(names)
 	return names, nil
+}
+
+// ChooseAgent returns the name of the project's Agent that a resource
+// refers to, such as a Trigger's target: the one name names, the one pick
+// returns with the default first, or in a script the only one or the
+// default.
+func ChooseAgent(ctx context.Context, c client.Client, ns, name string, pick choice.Pick) (string, error) {
+	k := agents
+	k.Marker = defaultAnnotation
+	a, err := choose(ctx, c, ns, k, name, pick)
+	if err != nil {
+		return "", err
+	}
+	return a.GetName(), nil
 }
 
 // The states of a turn, in plain words.

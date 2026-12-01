@@ -57,10 +57,10 @@ func run(t *testing.T, c client.Client, o options) (string, error) {
 
 func TestWizardOffersProjectRuntimeChoices(t *testing.T) {
 	c := fake.NewClientBuilder().WithObjects(
-		model("small"), marked(model("standard"), models.marker), harness("local", "codex"),
+		model("small"), marked(model("standard"), models.Marker), harness("local", "codex"),
 	).Build()
 	for _, tc := range []struct {
-		kind           choice
+		kind           kindRef
 		labels         []string
 		selected, want string
 	}{
@@ -71,13 +71,13 @@ func TestWizardOffersProjectRuntimeChoices(t *testing.T) {
 		asked := false
 		item, err := choose(t.Context(), c, "team", tc.kind, "", func(label string, names []string) (string, error) {
 			asked = true
-			if label != tc.kind.noun || !slices.Equal(names, tc.labels) {
-				t.Errorf("picker showed %s %v, want %s %v", label, names, tc.kind.noun, tc.labels)
+			if label != tc.kind.Noun || !slices.Equal(names, tc.labels) {
+				t.Errorf("picker showed %s %v, want %s %v", label, names, tc.kind.Noun, tc.labels)
 			}
 			return tc.selected, nil
 		})
 		if err != nil || !asked || item == nil || item.GetName() != tc.want {
-			t.Fatalf("%s selection: asked %v, got %v, error %v", tc.kind.noun, asked, item, err)
+			t.Fatalf("%s selection: asked %v, got %v, error %v", tc.kind.Noun, asked, item, err)
 		}
 	}
 }
@@ -155,8 +155,8 @@ func marked(u *unstructured.Unstructured, annotation string) *unstructured.Unstr
 
 func TestCreateTakesTheDefaultAmongSeveral(t *testing.T) {
 	c := fake.NewClientBuilder().WithObjects(
-		harness("byo", "byo"), marked(harness("claude", "claude"), harnesses.marker),
-		model("haiku"), marked(model("sonnet"), models.marker),
+		harness("byo", "byo"), marked(harness("claude", "claude"), harnesses.Marker),
+		model("haiku"), marked(model("sonnet"), models.Marker),
 	).Build()
 	if _, err := run(t, c, options{prompt: "You review."}); err != nil {
 		t.Fatal(err)
@@ -172,8 +172,8 @@ func TestCreateTakesTheDefaultAmongSeveral(t *testing.T) {
 
 func TestCreateTakesTheNewestOfTwoDefaults(t *testing.T) {
 	c := fake.NewClientBuilder().WithObjects(
-		born(marked(harness("claude", "claude"), harnesses.marker), 1),
-		born(marked(harness("own", "claude"), harnesses.marker), 2),
+		born(marked(harness("claude", "claude"), harnesses.Marker), 1),
+		born(marked(harness("own", "claude"), harnesses.Marker), 2),
 		born(harness("other", "claude"), 3),
 		model("sonnet"),
 	).Build()

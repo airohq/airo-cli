@@ -14,11 +14,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"github.com/airohq/airo-cli/internal/condition"
 	"github.com/airohq/airo-cli/internal/wizard"
 )
 
 func init() {
-	pollInterval = time.Millisecond
+	condition.Interval = time.Millisecond
 	openBrowser = func(string) {}
 }
 

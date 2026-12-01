@@ -17,10 +17,10 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/airohq/airo-cli/internal/condition"
 	"github.com/airohq/airo-cli/internal/dryrun"
 	"github.com/airohq/airo-cli/internal/generic"
 	"github.com/airohq/airo-cli/internal/ui"
@@ -66,12 +66,8 @@ const connectorSlack = "slack"
 // (DESIGN.md#capabilities-and-solutions).
 var needsConnections = ui.Requirements{Capabilities: []string{"connections"}}
 
-// How long create waits for the operator to read a new Connection, and how
-// often it looks.
-var (
-	statusTimeout = 30 * time.Second
-	pollInterval  = time.Second
-)
+// How long create waits for the operator to read a new Connection.
+var statusTimeout = 30 * time.Second
 
 // openBrowser is a variable so that a test opens nothing.
 var openBrowser = ui.OpenBrowser
@@ -313,18 +309,8 @@ func statusOf(conn *unstructured.Unstructured) status {
 	s.installURL, _, _ = unstructured.NestedString(conn.Object, "status", "install", "url")
 	s.webhookURL, _, _ = unstructured.NestedString(conn.Object, "status", "webhook", "url")
 	s.account, _, _ = unstructured.NestedString(conn.Object, "status", "account", "name")
-	conditions, _, _ := unstructured.NestedSlice(conn.Object, "status", "conditions")
-	for _, item := range conditions {
-		cond, _ := item.(map[string]any)
-		if cond["type"] != "Ready" {
-			continue
-		}
-		observed, found := cond["observedGeneration"]
-		s.seen = !found || fmt.Sprint(observed) == fmt.Sprint(conn.GetGeneration())
-		s.ready = cond["status"] == "True"
-		s.reason, _ = cond["reason"].(string)
-		s.message, _ = cond["message"].(string)
-	}
+	r := condition.ReadyOf(conn)
+	s.seen, s.ready, s.reason, s.message = r.Seen, r.True, r.Reason, r.Message
 	return s
 }
 
@@ -379,15 +365,7 @@ func waitInstalled(ctx context.Context, c client.Client, conn *unstructured.Unst
 // poll reads conn until done, for at most timeout, or without a limit for
 // zero.
 func poll(ctx context.Context, timeout time.Duration, c client.Client, conn *unstructured.Unstructured, done func(status) bool) error {
-	if timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, timeout)
-		defer cancel()
-	}
-	return wait.PollUntilContextCancel(ctx, pollInterval, true, func(ctx context.Context) (bool, error) {
-		if err := c.Get(ctx, client.ObjectKeyFromObject(conn), conn); err != nil {
-			return false, err
-		}
-		return done(statusOf(conn)), nil
+	return condition.Wait(ctx, c, conn, timeout, func(conn *unstructured.Unstructured) bool {
+		return done(statusOf(conn))
 	})
 }

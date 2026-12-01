@@ -158,7 +158,7 @@ func (s *Selection) Resolve(cmd *cobra.Command, args []string, flags *genericcli
 		return nil
 	}
 	// These nouns print usage without contacting the platform.
-	if cmd == top && (top.Name() == "agent" || top.Name() == "session" || top.Name() == "connection") {
+	if cmd == top && (top.Name() == "agent" || top.Name() == "session" || top.Name() == "connection" || top.Name() == "trigger") {
 		return nil
 	}
 	if cmd.CommandPath() == "airo agent skill search" || cmd.CommandPath() == "airo agent skill" {

@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -23,6 +22,7 @@ import (
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/airohq/airo-cli/internal/choice"
 	"github.com/airohq/airo-cli/internal/dryrun"
 	"github.com/airohq/airo-cli/internal/generic"
 	"github.com/airohq/airo-cli/internal/skill"
@@ -330,107 +330,34 @@ func relayPolicies(name string) []any {
 	return []any{map[string]any{"name": name}}
 }
 
-// choice is a kind an Agent refers to, as a person reads and names it.
-type choice struct {
-	gvk          schema.GroupVersionKind
-	noun, plural string
-	flag         string
-	// marker is the annotation that marks the project's default of the kind
-	// with "true", or empty for a kind without a default. The names are the
-	// platform's, not a component's.
-	marker string
-	// note adds a word to a name in the list of choices. It may be nil.
-	note func(*unstructured.Unstructured) string
+// kindRef is a kind an Agent refers to, with how a person reads and names
+// it.
+type kindRef struct {
+	gvk schema.GroupVersionKind
+	choice.Kind
 }
+
+// An agent needs a Harness and a model, and has neither without the platform.
+const agentNeedsOne = "an agent needs one: ask who runs the platform, or add one with airo apply -f"
 
 var (
-	agents    = choice{gvk: agentGVK, noun: "agent", plural: "agents", flag: "--agent"}
-	harnesses = choice{gvk: harnessGVK, noun: "harness", plural: "harnesses", flag: "--harness", marker: "airohq.dev/default-harness", note: runtime}
-	models    = choice{gvk: modelConfigGVK, noun: "model", plural: "models", flag: "--model", marker: "airohq.dev/default-model"}
+	agents    = kindRef{agentGVK, choice.Kind{Noun: "agent", Plural: "agents", Flag: "--agent", Missing: "make one with airo agent create"}}
+	harnesses = kindRef{harnessGVK, choice.Kind{Noun: "harness", Plural: "harnesses", Flag: "--harness", Marker: "airohq.dev/default-harness", Note: runtime, Missing: agentNeedsOne}}
+	models    = kindRef{modelConfigGVK, choice.Kind{Noun: "model", Plural: "models", Flag: "--model", Marker: "airohq.dev/default-model", Missing: agentNeedsOne}}
 )
-
-// newestDefault returns the item marked as the default with the annotation
-// marker, or nil when none is. Of several, the newest wins, as with
-// Kubernetes' default StorageClass: a project's people override the
-// platform's default by marking their own, and two defaults are a normal
-// state while someone moves from one to the other. The name decides between
-// two of the same second, so the answer is the same on every run.
-func newestDefault(items []unstructured.Unstructured, marker string) *unstructured.Unstructured {
-	var newest *unstructured.Unstructured
-	for i := range items {
-		item := &items[i]
-		if marker == "" || item.GetAnnotations()[marker] != "true" {
-			continue
-		}
-		if newest == nil {
-			newest = item
-			continue
-		}
-		at, than := item.GetCreationTimestamp(), newest.GetCreationTimestamp()
-		if than.Before(&at) || (at.Equal(&than) && item.GetName() < newest.GetName()) {
-			newest = item
-		}
-	}
-	return newest
-}
 
 // choose honours an explicit name. The wizard offers the project's resources
 // with the default first. A script accepts the only choice or the default.
-func choose(ctx context.Context, c client.Client, ns string, k choice, name string, pick func(string, []string) (string, error)) (*unstructured.Unstructured, error) {
+func choose(ctx context.Context, c client.Client, ns string, k kindRef, name string, pick func(string, []string) (string, error)) (*unstructured.Unstructured, error) {
 	items, err := list(ctx, c, ns, k)
 	if err != nil {
 		return nil, err
 	}
-	def := newestDefault(items, k.marker)
-	var defaultLabel string
-	var names []string
-	byLabel := make(map[string]*unstructured.Unstructured, len(items))
-	for i := range items {
-		item := &items[i]
-		if item.GetName() == name {
-			return item, nil
-		}
-		n := item.GetName()
-		if k.note != nil && k.note(item) != "" {
-			n += " (" + k.note(item) + ")"
-		}
-		if pick != nil && name == "" && item == def {
-			defaultLabel = n + " (default)"
-			byLabel[defaultLabel] = item
-		} else {
-			byLabel[n] = item
-			names = append(names, n)
-		}
-	}
-	sort.Strings(names)
-	if defaultLabel != "" {
-		names = append([]string{defaultLabel}, names...)
-	}
-	switch {
-	case name != "" && len(names) == 0:
-		return nil, fmt.Errorf("project %s has no %s named %s, and no other", ns, k.noun, name)
-	case name != "":
-		return nil, fmt.Errorf("project %s has no %s named %s: it has %s", ns, k.noun, name, strings.Join(names, ", "))
-	case len(names) == 0:
-		return nil, fmt.Errorf("project %s has no %s, and an agent needs one: ask who runs the platform, or add one with airo apply -f", ns, k.noun)
-	case len(names) == 1 && pick == nil:
-		return &items[0], nil
-	}
-	if pick != nil {
-		selected, err := pick(k.noun, names)
-		if err != nil {
-			return nil, err
-		}
-		return byLabel[selected], nil
-	}
-	if def != nil {
-		return def, nil
-	}
-	return nil, fmt.Errorf("project %s has %d %s and no default, name one with %s: %s", ns, len(names), k.plural, k.flag, strings.Join(names, ", "))
+	return choice.Choose(items, k.Kind, "project "+ns, name, pick)
 }
 
 // list returns the project's resources of a kind.
-func list(ctx context.Context, c client.Client, ns string, k choice) ([]unstructured.Unstructured, error) {
+func list(ctx context.Context, c client.Client, ns string, k kindRef) ([]unstructured.Unstructured, error) {
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(k.gvk.GroupVersion().WithKind(k.gvk.Kind + "List"))
 	if err := c.List(ctx, list, client.InNamespace(ns)); err != nil {
@@ -438,7 +365,7 @@ func list(ctx context.Context, c client.Client, ns string, k choice) ([]unstruct
 			// A cluster whose kinds differ from what this version knows.
 			return nil, fmt.Errorf("the cluster does not serve %s in %s: agents may be turned off, or this airo does not match the cluster, update it", k.gvk.Kind, k.gvk.GroupVersion())
 		}
-		return nil, needsAgents.Explain(ns, "agents", fmt.Errorf("list the %s of %s: %w", k.plural, ns, err))
+		return nil, needsAgents.Explain(ns, "agents", fmt.Errorf("list the %s of %s: %w", k.Plural, ns, err))
 	}
 	return list.Items, nil
 }

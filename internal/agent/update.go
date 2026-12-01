@@ -254,27 +254,27 @@ func askChanges(ctx context.Context, w *wizard.Wizard, c client.Client, ns, name
 
 // pickCurrent offers the project's items of a kind with the current one
 // marked, which Enter keeps.
-func pickCurrent(ctx context.Context, w *wizard.Wizard, c client.Client, ns string, k choice, current string) (*unstructured.Unstructured, error) {
+func pickCurrent(ctx context.Context, w *wizard.Wizard, c client.Client, ns string, k kindRef, current string) (*unstructured.Unstructured, error) {
 	items, err := list(ctx, c, ns, k)
 	if err != nil {
 		return nil, err
 	}
 	if len(items) == 0 {
-		return nil, fmt.Errorf("project %s has no %s, and an agent needs one: ask who runs the platform, or add one with airo apply -f", ns, k.noun)
+		return nil, fmt.Errorf("project %s has no %s, and %s", ns, k.Noun, k.Missing)
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].GetName() < items[j].GetName() })
 	labels := make([]string, len(items))
 	at := -1
 	for i := range items {
 		labels[i] = items[i].GetName()
-		if k.note != nil && k.note(&items[i]) != "" {
-			labels[i] += " (" + k.note(&items[i]) + ")"
+		if k.Note != nil && k.Note(&items[i]) != "" {
+			labels[i] += " (" + k.Note(&items[i]) + ")"
 		}
 		if items[i].GetName() == current {
 			at = i
 		}
 	}
-	label, err := w.PickCurrent(k.noun, labels, at)
+	label, err := w.PickCurrent(k.Noun, labels, at)
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +283,7 @@ func pickCurrent(ctx context.Context, w *wizard.Wizard, c client.Client, ns stri
 			return &items[i], nil
 		}
 	}
-	return nil, fmt.Errorf("no %s chosen", k.noun)
+	return nil, fmt.Errorf("no %s chosen", k.Noun)
 }
 
 // update changes the Agent's settings that ch names, and only those, then
