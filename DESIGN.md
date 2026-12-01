@@ -170,6 +170,20 @@ tunnel 3000` serves a local port. A bare `airo agent` shows its resource command
   may see: a member's own, or every tenant for a platform admin. Choosing a
   tenant gives the current account its own entry for it, even when another
   account has one.
+- **A list keeps to the selected tenant.** All tenants of an account share
+  one identity, so capsule-proxy answers with every tenant the account
+  belongs to and cannot know the one the person chose. A list hides what
+  belongs to another tenant and keeps what belongs to none: a namespaced
+  object belongs to its project's tenant (`capsule.clastix.io/tenant` on the
+  Namespace), and a cluster-scoped one to the tenant its label names
+  (`airohq.dev/tenant`, the platform's rule for tenant-owned kinds). The
+  rule names no kind, so a new tenant-owned kind needs no new airo. It
+  filters the API's responses in `internal/generic`, so every output format
+  shows the same objects. `-A`, `--all-projects`, lists every project of the
+  tenant with a `PROJECT` column, and `-T`, `--all-tenants`, every tenant
+  with a `TENANT` column. `get NAME`, `describe`, `edit` and `delete` act on
+  the named object wherever it belongs: the filter is a view, and the
+  cluster decides access.
 - **`airo login` adds whoever confirms in the browser** and never replaces
   another account. It writes a context for each tenant the account belongs
   to and removes those it has left. With one tenant it selects it, with
@@ -211,7 +225,8 @@ tunnel 3000` serves a local port. A bare `airo agent` shows its resource command
   the other does not exist: it is shown as the command would send it.
 - **Tab completes every name that exists**, as kubectl's completion does: an
   argument such as `NAME`, and a flag that names a resource, completes from a
-  list in the selected tenant and project (`generic.Names`). The
+  list in the selected tenant and project (`generic.Names`), which keeps to
+  the tenant as `list` does. The
   kubeconfig's contexts and fixed choices complete without the network. A
   name for something new, as with `create NAME`, does not complete. A
   completion takes its scope from the kubeconfig and flags alone, caps each

@@ -34,21 +34,28 @@ const NoSignInFlag = "--no-sign-in"
 // from the kubeconfig alone: cobra runs no PersistentPreRunE for a
 // completion. As kubectl's SetFactoryForCompletion, it is set once at start,
 // because the selection belongs to a package that imports this one.
-var completionScope func(*genericclioptions.ConfigFlags) error
+var completionScope func(*genericclioptions.ConfigFlags) (tenant string, err error)
 
-// SetCompletionScope sets how a completion chooses its context and project.
-func SetCompletionScope(scope func(*genericclioptions.ConfigFlags) error) {
+// SetCompletionScope sets how a completion chooses its context and project,
+// and names the tenant its lists keep to.
+func SetCompletionScope(scope func(*genericclioptions.ConfigFlags) (string, error)) {
 	completionScope = scope
 }
 
 // PrepareCompletion readies flags for a completion's requests. It reports
 // false when the completion should offer nothing.
 func PrepareCompletion(flags *genericclioptions.ConfigFlags) bool {
-	if completionScope != nil && completionScope(flags) != nil {
-		return false
+	var tenant string
+	if completionScope != nil {
+		var err error
+		if tenant, err = completionScope(flags); err != nil {
+			return false
+		}
 	}
 	flags.WrapConfigFn = quietConfig
-	return true
+	// A completion offers the names a list shows: the tenant's.
+	_, err := scopeToTenant(WithTenant(context.Background(), tenant), flags, false)
+	return err == nil
 }
 
 // quietConfig keeps a completion's requests short and silent.

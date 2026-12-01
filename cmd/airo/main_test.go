@@ -29,7 +29,7 @@ func TestHelpAndGlobalOptions(t *testing.T) {
 		},
 		{
 			[]string{"agents", "list", "-h"},
-			[]string{"airo agent list", "--all-namespaces", "--output", "airo options"},
+			[]string{"airo agent list", "--all-projects", "--all-tenants", "--output", "airo options"},
 			[]string{"--kubeconfig"},
 		},
 		{

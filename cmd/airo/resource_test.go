@@ -37,7 +37,7 @@ func TestKindHelp(t *testing.T) {
 	}{
 		{"kind", []string{"wd", "-h"}, []string{"Widget is a kind the cluster serves (example.test/v1 widgets)", "airo wd [command]", "edit        Edit one named resource", "Aliases:\n  wd, widget, widgets"}, "Resource Commands:"},
 		{"no verb", []string{"widgets"}, []string{"airo widgets [command]", "delete      Delete one named resource"}, "Resource Commands:"},
-		{"verb", []string{"widgets", "list", "--help"}, []string{"airo widgets list [flags]", "--all-namespaces"}, "Available Commands:"},
+		{"verb", []string{"widgets", "list", "--help"}, []string{"airo widgets list [flags]", "--all-projects"}, "Available Commands:"},
 		{"unknown word", []string{"gizmo", "-h"}, []string{`"gizmo" is not an airo command or a kind`, "Resource Commands:"}, "airo gizmo [command]"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -73,7 +73,7 @@ func resourceDiscovery() *http.ServeMux {
 		io.WriteString(w, `{"kind":"APIResourceList","groupVersion":"v1","resources":[{"name":"namespaces","singularName":"namespace","kind":"Namespace","namespaced":false,"verbs":["get","list","delete"]},{"name":"secrets","singularName":"secret","kind":"Secret","namespaced":true,"verbs":["get","list","delete"]}]}`)
 	})
 	discovery.HandleFunc(testResourceAPI, func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, `{"kind":"APIResourceList","groupVersion":"example.test/v1","resources":[{"name":"widgets","singularName":"widget","kind":"Widget","namespaced":true,"shortNames":["wd"],"verbs":["get","list","delete"]},{"name":"agents","singularName":"agent","kind":"Agent","namespaced":true,"verbs":["get","list","delete"]}]}`)
+		io.WriteString(w, `{"kind":"APIResourceList","groupVersion":"example.test/v1","resources":[{"name":"widgets","singularName":"widget","kind":"Widget","namespaced":true,"shortNames":["wd"],"verbs":["get","list","delete"]},{"name":"agents","singularName":"agent","kind":"Agent","namespaced":true,"verbs":["get","list","delete"]},{"name":"links","singularName":"link","kind":"Link","namespaced":false,"verbs":["get","list","delete"]}]}`)
 	})
 
 	return discovery
@@ -93,7 +93,7 @@ func TestResourceReads(t *testing.T) {
 	}{
 		{"filtered list", []string{"widgets", "list", "-l", "env=test", "--field-selector", "metadata.name=sample"}, widgets, "NAME SCORE sample 42"},
 		{"singular get collection", []string{"widget", "get"}, widgets, "NAME SCORE sample 42"},
-		{"short name across namespaces", []string{"wd", "list", "-A"}, api + "/widgets", "NAMESPACE NAME SCORE acme-web sample 42"},
+		{"short name across namespaces", []string{"wd", "list", "-A"}, api + "/widgets", "PROJECT NAME SCORE acme-web sample 42"},
 		{"qualified named get", []string{"widgets.v1.example.test", "get", "sample", "-n", "other", "-o", "wide"}, api + "/namespaces/other/widgets/sample", "NAME SCORE DETAIL sample 42 extra"},
 		{"built-in noun via discovery", []string{"agents", "get", "sample"}, api + "/namespaces/acme-web/agents/sample", "NAME SCORE sample 42"},
 		{"project list as namespace", []string{"project", "list", "-A"}, "/api/v1/namespaces", "NAME SCORE sample 42"},

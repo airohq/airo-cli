@@ -139,6 +139,9 @@ previous project. Pass --project NAME to another command for a one-time choice.`
 			return nil
 		}
 		if len(args) == 0 {
+			if all, _ := cmd.Flags().GetBool("all-tenants"); all {
+				return nil
+			}
 			selector, _ := cmd.Flags().GetString("selector")
 			if selector != "" {
 				selector += ","
