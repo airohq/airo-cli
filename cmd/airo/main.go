@@ -63,6 +63,8 @@ supports list, get, describe, edit and delete.`,
 			name = "project"
 		case "user":
 			name = "account"
+		case "all-namespaces":
+			name = generic.AllProjectsFlag
 		}
 		return pflag.NormalizedName(name)
 	})
