@@ -221,7 +221,8 @@ func writeSelection(out io.Writer, tenant, project string) {
 		tenant = "none"
 	}
 	if project == "" {
-		project = "none (choose one with `airo project`)"
+		// Only airo's own words are rendered, never a name from the cluster.
+		project = ui.NewStyles(out).Message("none (choose one with `airo project`)")
 	}
-	fmt.Fprint(out, ui.NewStyles(out).Message(fmt.Sprintf("Tenant:  %s\nProject: %s\n", tenant, project)))
+	fmt.Fprintf(out, "Tenant:  %s\nProject: %s\n", tenant, project)
 }
