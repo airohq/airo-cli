@@ -217,6 +217,18 @@ tunnel 3000` serves a local port. A bare `airo agent` shows its resource command
   after printing. `edit` has no dry run, as kubectl's has none: the editor
   shows the change before it is saved. A command builds its writes on the
   `internal/dryrun` client, so that one flag covers them all.
+- **A create ends when the cluster has the resources**, as `kubectl
+  create` does. It neither checks references nor waits for them: a
+  resource that refers to one that does not exist yet, such as a
+  Connection before its Connector, is the cluster's to report in its
+  status, and works once the other exists. The command reads the cluster
+  only to offer choices, and waits only for what its own next step needs:
+  `airo agent create` for the ready Agent the person chats with, `airo
+  connection create` for the install link it prints. `list`, `get` and
+  `describe` show the rest.
+- **A command takes nothing the person did not choose** where a default
+  would act in their name, such as the events an agent answers. A script
+  names them, and the wizard asks with no as the default.
 - **A dry run says where it differs from the real run**, in a note on
   standard error. A value only the cluster gives a resource once it exists,
   such as a Tunnel's URL, has a stand-in under the reserved `.invalid`

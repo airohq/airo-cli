@@ -25,9 +25,6 @@ var connectorGVK = schema.GroupVersionKind{Group: "airohq.dev", Version: "v1alph
 
 const connectorResource = "connectors.airohq.dev"
 
-// typeSlack is the Connector type whose Connections take spec.slack.
-const typeSlack = "slack"
-
 // Connector is what a client reads of a Connector. The operator publishes
 // what the connector offers in its status; clients build their choices from
 // it and know no connector themselves.

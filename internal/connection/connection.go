@@ -162,17 +162,20 @@ func checkName(tenant, name string) error {
 // create asks for what the flags leave out, creates the Connection, and
 // shows how to finish connecting the account.
 func create(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizard, tenant, name string, o options) error {
-	var pick choice.Pick
-	if w != nil {
-		pick = w.Pick
-	}
-	connector, err := chooseConnector(ctx, c, tenant, o.connector, pick)
-	if err != nil {
-		return err
-	}
-	o.connector = connector.Name
-	if o.slackWorkspace != "" && connector.Type != typeSlack {
-		return fmt.Errorf("--slack-workspace is for a connector of type slack: %s is of type %s", connector.Name, connector.Type)
+	var err error
+	if o.connector == "" {
+		// A named connector is the person's: the cluster says in the
+		// Connection's status whether it exists, and the Connection works
+		// once it does.
+		var pick choice.Pick
+		if w != nil {
+			pick = w.Pick
+		}
+		connector, err := chooseConnector(ctx, c, tenant, "", pick)
+		if err != nil {
+			return err
+		}
+		o.connector = connector.Name
 	}
 	if name == "" {
 		name = tenant + "-" + o.connector
@@ -210,27 +213,11 @@ func create(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizar
 	if err != nil {
 		return err
 	}
-	if s.reason == reasonUnknownConnector {
-		// The Connector went away after airo read it. The connector can't
-		// change, so the Connection is of no use.
-		if err := c.Delete(context.WithoutCancel(ctx), conn); err != nil && !apierrors.IsNotFound(err) {
-			return fmt.Errorf("connection %s cannot connect: %s. Delete it with airo connection delete %s", name, s.message, name)
-		}
-		return fmt.Errorf("connection %s cannot connect, and airo deleted it: %s", name, s.message)
-	}
 	printStatus(out, s)
-	switch {
-	case s.ready:
-		return nil
-	case s.installURL == "" || s.reason == reasonConnectorNotReady:
-		// Such as a cloudevents Connection whose token a platform admin
-		// writes, or a Connector whose app is not set up yet: the
-		// Connection is ready when it is.
-		if s.message != "" {
-			fmt.Fprintf(out, "  waiting:   %s\n", s.message)
-		}
-		return nil
-	case w == nil:
+	if s.ready || s.installURL == "" || s.reason == reasonConnectorNotReady || w == nil {
+		// Nothing to install now, such as for a cloudevents Connection, or
+		// a Connector that does not exist or is not set up yet: the status
+		// says why, and the Connection works once the cause is gone.
 		return nil
 	}
 	open, err := w.Confirm("Open the install link in your browser?", true)
@@ -312,7 +299,8 @@ func printStatus(out io.Writer, s status) {
 	}
 }
 
-// waitStatus reads the Connection into conn until the operator has read it.
+// waitStatus reads the Connection into conn until the operator has read it,
+// for the install link the command prints.
 func waitStatus(ctx context.Context, c client.Client, conn *unstructured.Unstructured) (status, error) {
 	var s status
 	err := poll(ctx, statusTimeout, c, conn, func(got status) bool {

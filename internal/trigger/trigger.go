@@ -25,7 +25,6 @@ import (
 
 	"github.com/airohq/airo-cli/internal/agent"
 	"github.com/airohq/airo-cli/internal/choice"
-	"github.com/airohq/airo-cli/internal/condition"
 	"github.com/airohq/airo-cli/internal/connection"
 	"github.com/airohq/airo-cli/internal/dryrun"
 	"github.com/airohq/airo-cli/internal/generic"
@@ -40,20 +39,12 @@ var triggerGVK = schema.GroupVersionKind{Group: "triggers.airohq.dev", Version: 
 
 const resource = "triggers.triggers.airohq.dev"
 
-// Reasons of a Trigger's Ready condition that waiting does not change
-// (trigger-operator API v1alpha1). The others, such as ConnectionNotReady,
-// pass once the Connection or the Agent is ready.
-var refusedReasons = []string{"InvalidExpression", "InvalidReplyMode", "ConnectionOtherTenant"}
-
 // replyNone sends no replies, whatever the connector.
 const replyNone = "none"
 
 // The Tenant capabilities the trigger commands need, in the order the
 // feature builds on them (DESIGN.md#capabilities-and-solutions).
 var needsTriggers = ui.Requirements{Capabilities: []string{"agents", "connections", "triggers"}}
-
-// How long create waits for the router to read a new Trigger.
-var statusTimeout = 30 * time.Second
 
 // custom is the name of the events a --filter of the person's own takes.
 const custom = "custom"
@@ -80,22 +71,6 @@ func about(p connection.Preset) string {
 	return d
 }
 
-// preferred are the presets a person most likely wants: those with a
-// filter. A preset without one takes every event, so it overlaps the
-// others, and is preferred only when no preset has a filter.
-func preferred(ps []connection.Preset) []connection.Preset {
-	var filtered []connection.Preset
-	for _, p := range ps {
-		if p.Filter != "" {
-			filtered = append(filtered, p)
-		}
-	}
-	if len(filtered) == 0 {
-		return ps
-	}
-	return filtered
-}
-
 // NewCommand returns the trigger resource commands. tenant returns the
 // selected tenant, whose Connections a Trigger may use.
 func NewCommand(flags *genericclioptions.ConfigFlags, tenant func() string) *cobra.Command {
@@ -105,7 +80,7 @@ func NewCommand(flags *genericclioptions.ConfigFlags, tenant func() string) *cob
 		Short:   "Manage triggers that send a connection's events to an agent",
 		Long:    "Create, list, inspect, edit or delete Triggers in the current project. A Trigger sends the events of one of the tenant's Connections, such as mentions in Slack, to an agent, and the agent's answers go back where the event came from.",
 		Example: `  airo trigger create
-  airo trigger create --connection acme-slack --agent assistant
+  airo trigger create --connection acme-slack --agent assistant --on mention,thread,dm
   airo trigger list
   airo trigger describe assistant-slack-mention`,
 		Args: cobra.NoArgs,
@@ -143,19 +118,22 @@ agent, which events, where replies go, and the name.
 Trigger for each. Slack's are mention (mentions in channels), thread (the
 rest of a thread after a mention: it joins the mention's session and starts
 none), dm (direct messages) and all; airo connector describe NAME lists a
-connector's. The default is every preset with a filter, or every preset
-when none has one. With one preset the Trigger is named NAME; with
-several, NAME-<preset>, such as assistant-slack-mention. NAME defaults to
+connector's. With one preset the Trigger is named NAME; with several,
+NAME-<preset>, such as assistant-slack-mention. NAME defaults to
 <agent>-<connection without the tenant>.
 
 --filter takes a CEL expression instead, for one Trigger, and --message
 the text the agent gets. Other fields of a Trigger go in a file, for
 airo apply -f.
 
-In scripts, a flag left out takes the tenant's only connection, and the
-project's only agent or its default.`,
+In scripts, give --on or --filter: airo takes no events you did not
+choose. --connection then defaults to the tenant's only connection, and
+--agent to the project's only agent or its default.
+
+The command ends when the cluster has the Triggers. airo trigger list
+shows whether each is ready, and airo trigger describe NAME why not.`,
 		Example: `  airo trigger create
-  airo trigger create --connection acme-slack --agent assistant
+  airo trigger create --connection acme-slack --agent assistant --on mention,thread,dm
   airo trigger create helper --connection acme-slack --agent helper --on mention --reply channel
   airo trigger create ci --connection acme-ci --agent fixer --filter 'event.type == "build.failed"'`,
 		Args: cobra.MaximumNArgs(1),
@@ -170,6 +148,10 @@ project's only agent or its default.`,
 			ns, _, err := flags.ToRawKubeConfigLoader().Namespace()
 			if err != nil {
 				return err
+			}
+			w := wizard.New(cmd, "trigger", ns)
+			if w == nil && len(o.on) == 0 && o.filter == "" {
+				return errors.New("choose the events with --on PRESET, such as --on mention for Slack, or --filter CEL: airo connector describe NAME lists a connector's presets")
 			}
 			name := ""
 			if len(args) == 1 {
@@ -187,12 +169,12 @@ project's only agent or its default.`,
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			return create(ctx, cmd.OutOrStdout(), dry.Client(c), wizard.New(cmd, "trigger", ns), t, ns, name, o)
+			return create(ctx, cmd.OutOrStdout(), dry.Client(c), w, t, ns, name, o)
 		},
 	}
 	cmd.Flags().StringVar(&o.connection, "connection", "", "the tenant's Connection whose events to take (default: the tenant's only one)")
 	cmd.Flags().StringVar(&o.agent, "agent", "", "the agent to send them to (default: the project's only one, or its default)")
-	cmd.Flags().StringSliceVar(&o.on, "on", nil, "the connector's presets of events, one Trigger for each, such as mention,thread,dm for Slack (default: every preset with a filter)")
+	cmd.Flags().StringSliceVar(&o.on, "on", nil, "the connector's presets of events, one Trigger for each, such as mention,thread,dm for Slack (required in scripts, or --filter)")
 	cmd.Flags().StringVar(&o.filter, "filter", "", "a CEL expression on event that chooses the events, for one Trigger")
 	cmd.Flags().StringVar(&o.message, "message", "", "with --filter, a CEL expression for the text the agent gets (default: the event as JSON)")
 	cmd.Flags().StringVar(&o.reply, "reply", "", "where the agent's answers go: one of the connection's reply modes, such as thread or channel, or none (default: the connection's default)")
@@ -277,7 +259,7 @@ func create(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizar
 	if reply != "" {
 		fmt.Fprintf(out, "  reply:      %s\n", reply)
 	}
-	return waitReady(ctx, out, c, triggers)
+	return nil
 }
 
 // chooseEvents returns the presets to make Triggers for, of those the
@@ -299,10 +281,7 @@ func chooseEvents(w *wizard.Wizard, conn connection.Info, offered []connection.P
 		return kinds, nil
 	}
 	if w == nil {
-		if len(offered) == 0 {
-			return nil, fmt.Errorf("connector %s of connection %s offers no presets: choose the events with --filter", conn.Connector, conn.Name)
-		}
-		return preferred(offered), nil
+		return nil, fmt.Errorf("choose the events with --on: connector %s of connection %s offers %s, or use --filter", conn.Connector, conn.Name, offers(offered))
 	}
 	if len(offered) == 0 {
 		filter, err := w.Required("Filter, a CEL expression on event")
@@ -311,11 +290,11 @@ func chooseEvents(w *wizard.Wizard, conn connection.Info, offered []connection.P
 		}
 		return chooseEvents(nil, conn, nil, options{filter: filter})
 	}
-	def := preferred(offered)
 	for {
 		var kinds []connection.Preset
 		for _, p := range offered {
-			yes, err := w.Confirm(fmt.Sprintf("Send %s (%s)?", about(p), p.Name), slices.Contains(def, p))
+			// No default: the person chooses each, as --on does.
+			yes, err := w.Confirm(fmt.Sprintf("Send %s (%s)?", about(p), p.Name), false)
 			if err != nil {
 				return nil, err
 			}
@@ -401,41 +380,4 @@ func cleanup(c client.Client, created []*unstructured.Unstructured) {
 	for _, t := range created {
 		_ = c.Delete(ctx, t)
 	}
-}
-
-// waitReady waits until the router has read each Trigger, and shows what
-// keeps one from being ready. A Trigger the router refuses, such as one
-// whose filter does not compile, fails the command and is deleted with the
-// others. One that waits for its Connection or Agent stays: it is ready
-// when they are.
-func waitReady(ctx context.Context, out io.Writer, c client.Client, triggers []*unstructured.Unstructured) error {
-	waiting := map[string]string{}
-	for _, t := range triggers {
-		var r condition.Ready
-		err := condition.Wait(ctx, c, t, statusTimeout, func(t *unstructured.Unstructured) bool {
-			r = condition.ReadyOf(t)
-			return r.Seen && r.Reason != ""
-		})
-		switch {
-		case ctx.Err() != nil:
-			return nil
-		case errors.Is(err, context.DeadlineExceeded):
-			return fmt.Errorf("trigger %s/%s has no status after %s: the trigger router has not answered; are triggers turned on in the tenant? The triggers stay: check them with airo trigger list", t.GetNamespace(), t.GetName(), statusTimeout)
-		case err != nil:
-			return err
-		case slices.Contains(refusedReasons, r.Reason):
-			cleanup(c, triggers)
-			return fmt.Errorf("trigger %s/%s cannot run, and airo deleted the triggers it created: %s", t.GetNamespace(), t.GetName(), r.Message)
-		case !r.True:
-			// The Connection or Agent is not ready: the same for each.
-			waiting[r.Reason] = r.Message
-		}
-	}
-	if len(waiting) == 0 {
-		fmt.Fprintln(out, "  ready")
-	}
-	for _, message := range waiting {
-		fmt.Fprintf(out, "  waiting:    %s\n", message)
-	}
-	return nil
 }

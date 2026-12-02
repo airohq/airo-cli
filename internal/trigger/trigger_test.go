@@ -114,12 +114,11 @@ func trigger(t *testing.T, c client.Client, name string) map[string]any {
 }
 
 // A script takes the tenant's only Connection and the project's only
-// agent, and makes a Trigger for each preset of the connector with a
-// filter.
+// agent, and makes a Trigger for each preset of --on.
 func TestCreateInScript(t *testing.T) {
 	c := cluster(readyTrue, slackConnection("acme", "acme-slack"), slackConnection("other", "other-slack"), agentObject("assistant"))
 	var out bytes.Buffer
-	if err := create(t.Context(), &out, c, nil, "acme", "acme-web", "", options{}); err != nil {
+	if err := create(t.Context(), &out, c, nil, "acme", "acme-web", "", options{on: []string{"mention", "thread", "dm"}}); err != nil {
 		t.Fatal(err)
 	}
 	mention := trigger(t, c, "assistant-slack-mention")
@@ -135,17 +134,21 @@ func TestCreateInScript(t *testing.T) {
 	if dm := trigger(t, c, "assistant-slack-dm"); !strings.Contains(dm["filter"].(string), `== "im"`) {
 		t.Errorf("dm spec = %v", dm)
 	}
-	all := object("triggers.airohq.dev/v1alpha1", "Trigger", "acme-web", "assistant-slack-all")
-	if err := c.Get(t.Context(), client.ObjectKeyFromObject(all), all); !apierrors.IsNotFound(err) {
-		t.Errorf("made the preset without a filter: %v", err)
+	want := "Created trigger acme-web/assistant-slack-mention: mentions of the app in channels, by people\n" +
+		"Created trigger acme-web/assistant-slack-thread: the rest of a thread after a mention, by people\n" +
+		"Created trigger acme-web/assistant-slack-dm: direct messages to the app, by people\n" +
+		"  connection: acme-slack\n  agent:      assistant\n"
+	if out.String() != want {
+		t.Errorf("output %q, want %q", &out, want)
 	}
-	for _, want := range []string{
-		"Created trigger acme-web/assistant-slack-mention: mentions of the app in channels, by people\n",
-		"  connection: acme-slack\n  agent:      assistant\n  ready\n",
-	} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("output %q lacks %q", &out, want)
-		}
+}
+
+// A script chooses the events itself: airo takes none by default.
+func TestCreateInScriptNeedsEvents(t *testing.T) {
+	c := cluster(readyTrue, slackConnection("acme", "acme-slack"), agentObject("assistant"))
+	err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "acme-web", "", options{})
+	if err == nil || err.Error() != "choose the events with --on: connector slack of connection acme-slack offers mention, thread, dm, all, or use --filter" {
+		t.Fatalf("err = %v", err)
 	}
 }
 
@@ -166,7 +169,7 @@ func TestCreateWizard(t *testing.T) {
 	if spec["connectionRef"].(map[string]any)["name"] != "acme-support" || spec["reply"].(map[string]any)["mode"] != "channel" {
 		t.Errorf("spec = %v", spec)
 	}
-	for _, want := range []string{"acme-slack (slack, Acme)", "Send mentions of the app in channels, by people (mention)? (Y/n)", "Send the rest of a thread", "Send direct messages", "Send every event, from people and other bots (all)? (y/N)", "thread (default)", "none (the agent answers nowhere)", "? Name [helper-support]"} {
+	for _, want := range []string{"acme-slack (slack, Acme)", "Send mentions of the app in channels, by people (mention)? (y/N)", "Send the rest of a thread", "Send direct messages", "Send every event, from people and other bots (all)? (y/N)", "thread (default)", "none (the agent answers nowhere)", "? Name [helper-support]"} {
 		if !strings.Contains(prompts.String(), want) {
 			t.Errorf("prompts %q lack %q", &prompts, want)
 		}
@@ -208,43 +211,13 @@ func TestCreateInScriptNeedsAChoice(t *testing.T) {
 func TestCreateRefusesUnofferedEventsAndReply(t *testing.T) {
 	c := cluster(readyTrue, slackConnection("acme", "acme-slack"), agentObject("assistant"))
 	for o, want := range map[*options]string{
-		{on: []string{"push"}}:   "--on push: connector slack of connection acme-slack offers mention, thread, dm, all, or use --filter",
-		{reply: "email"}:         "replies to thread, channel, or none",
-		{on: []string{"thread"}}: "",
+		{on: []string{"push"}}:               "--on push: connector slack of connection acme-slack offers mention, thread, dm, all, or use --filter",
+		{on: []string{"dm"}, reply: "email"}: "replies to thread, channel, or none",
+		{on: []string{"thread"}}:             "",
 	} {
 		err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "acme-web", "x-"+strings.Join(o.on, ""), *o)
 		if (want == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), want)) {
 			t.Errorf("%+v: err = %v, want %q", *o, err, want)
-		}
-	}
-}
-
-// A Trigger that waits for its Connection stays, and says why.
-func TestCreateWaitingForConnection(t *testing.T) {
-	waiting := map[string]any{"type": "Ready", "status": "False", "reason": "ConnectionNotReady", "message": "connection acme-slack is not ready: InstallRequired"}
-	c := cluster(waiting, slackConnection("acme", "acme-slack"), agentObject("assistant"))
-	var out bytes.Buffer
-	if err := create(t.Context(), &out, c, nil, "acme", "acme-web", "a", options{on: []string{"mention"}}); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "  waiting:    connection acme-slack is not ready: InstallRequired\n") {
-		t.Errorf("output %q", &out)
-	}
-	trigger(t, c, "a")
-}
-
-// A Trigger the router refuses is deleted with the others the command made.
-func TestCreateRefusedDeletesAll(t *testing.T) {
-	invalid := map[string]any{"type": "Ready", "status": "False", "reason": "InvalidExpression", "message": "filter: undeclared reference to 'evnt'"}
-	c := cluster(invalid, slackConnection("acme", "acme-slack"), agentObject("assistant"))
-	err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "acme-web", "a", options{on: []string{"mention", "thread"}})
-	if err == nil || !strings.Contains(err.Error(), "airo deleted the triggers it created: filter: undeclared reference") {
-		t.Fatalf("err = %v", err)
-	}
-	for _, name := range []string{"a-mention", "a-thread"} {
-		tr := object("triggers.airohq.dev/v1alpha1", "Trigger", "acme-web", name)
-		if err := c.Get(t.Context(), client.ObjectKeyFromObject(tr), tr); !apierrors.IsNotFound(err) {
-			t.Errorf("%s stays: %v", name, err)
 		}
 	}
 }
@@ -263,14 +236,14 @@ func TestCreateExistingCleansUp(t *testing.T) {
 	}
 }
 
-// A connector whose only preset has no filter makes that one, and a
-// connector without presets needs --filter.
+// Any connector's presets work with --on, and a connector without presets
+// needs --filter.
 func TestCreatePresetsOfOtherConnectors(t *testing.T) {
 	ci := connector("cloudevents", preset("all", "Every event, with the event as JSON as the message", "", "", ""))
 	hooks := connector("hooks")
 	c := cluster(readyTrue, ci, hooks, connectionOf("acme", "acme-ci", "cloudevents"), connectionOf("acme", "acme-hooks", "hooks"), agentObject("fixer"))
 	var out bytes.Buffer
-	if err := create(t.Context(), &out, c, nil, "acme", "acme-web", "", options{connection: "acme-ci"}); err != nil {
+	if err := create(t.Context(), &out, c, nil, "acme", "acme-web", "", options{connection: "acme-ci", on: []string{"all"}}); err != nil {
 		t.Fatal(err)
 	}
 	if spec := trigger(t, c, "fixer-ci"); spec["filter"] != nil || spec["message"] != nil {
@@ -280,7 +253,7 @@ func TestCreatePresetsOfOtherConnectors(t *testing.T) {
 		t.Errorf("output %q", &out)
 	}
 	err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "acme-web", "", options{connection: "acme-hooks"})
-	if err == nil || err.Error() != "connector hooks of connection acme-hooks offers no presets: choose the events with --filter" {
+	if err == nil || err.Error() != "choose the events with --on: connector hooks of connection acme-hooks offers no presets, or use --filter" {
 		t.Fatalf("err = %v", err)
 	}
 	gone := connectionOf("acme", "acme-gone", "gone")

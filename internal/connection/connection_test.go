@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -163,19 +162,8 @@ func TestCreateWizardWebhookAndName(t *testing.T) {
 	if !strings.Contains(prompts.String(), "starts with its tenant's name") {
 		t.Errorf("prompts %q do not explain the name", &prompts)
 	}
-	if !strings.Contains(out.String(), "  webhook:   https://connect.example/hooks/acme-ci\n  waiting:   the token Secret is missing\n") {
+	if !strings.HasSuffix(out.String(), "  webhook:   https://connect.example/hooks/acme-ci\n") {
 		t.Errorf("output %q", &out)
-	}
-}
-
-// A connector the cluster does not have is refused before anything is
-// made, with the ones it has.
-func TestCreateUnknownConnector(t *testing.T) {
-	c := operator(installRequired)
-	err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "acme-slak", options{connector: "slak"})
-	want := "the cluster has no connector named slak: it has cloudevents (Events from your own systems), slack (Airo's Slack app)"
-	if err == nil || err.Error() != want {
-		t.Fatalf("err = %v, want %q", err, want)
 	}
 }
 
@@ -193,25 +181,28 @@ func TestCreateInScriptChoosesConnector(t *testing.T) {
 	}
 }
 
-// A Connector deleted after airo read it makes the Connection of no use,
-// as the connector cannot change: airo deletes it and passes on why.
-func TestCreateUnknownConnectorDeletes(t *testing.T) {
+// A Connector the cluster does not have, or not yet, is the cluster's to
+// report: the Connection is created, stays, and works once the Connector
+// exists, as Kubernetes resources do.
+func TestCreateUnknownConnector(t *testing.T) {
 	c := operator(func(int, *unstructured.Unstructured) map[string]any {
-		return ready("False", reasonUnknownConnector, "no Connector slack")
+		return ready("False", "UnknownConnector", "no Connector slak")
 	})
-	err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "acme-slack", options{connector: "slack"})
-	if err == nil || !strings.Contains(err.Error(), "airo deleted it: no Connector slack") {
-		t.Fatalf("err = %v", err)
+	var out bytes.Buffer
+	if err := create(t.Context(), &out, c, nil, "acme", "acme-slak", options{connector: "slak"}); err != nil {
+		t.Fatal(err)
 	}
-	conn := &unstructured.Unstructured{}
-	conn.SetGroupVersionKind(connectionGVK)
-	if err := c.Get(t.Context(), client.ObjectKey{Name: "acme-slack"}, conn); !apierrors.IsNotFound(err) {
-		t.Fatalf("the Connection stays: %v", err)
+	conn := get(t, c, "acme-slak")
+	if ref, _, _ := unstructured.NestedString(conn.Object, "spec", "connectorRef", "name"); ref != "slak" {
+		t.Errorf("connector %q", ref)
+	}
+	if want := "Created connection acme-slak in tenant acme\n  connector: slak\n"; out.String() != want {
+		t.Errorf("output %q, want %q", &out, want)
 	}
 }
 
-// A Connection of a Connector that is not ready waits for it, and the
-// command says why.
+// A Connection of a Connector that is not ready offers no install, which
+// would fail.
 func TestCreateConnectorNotReady(t *testing.T) {
 	c := operator(func(_ int, conn *unstructured.Unstructured) map[string]any {
 		s := ready("False", reasonConnectorNotReady, "connector slack is not ready: SecretMissing")
@@ -223,7 +214,7 @@ func TestCreateConnectorNotReady(t *testing.T) {
 	if err := create(t.Context(), &out, c, w, "acme", "acme-slack", options{connector: "slack"}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(out.String(), "  waiting:   connector slack is not ready: SecretMissing\n") {
+	if !strings.HasSuffix(out.String(), "  install:   https://connect.example/connections/acme-slack/install\n") {
 		t.Errorf("output %q", &out)
 	}
 }
@@ -233,14 +224,6 @@ func TestCreateExisting(t *testing.T) {
 	c := fake.NewClientBuilder().WithObjects(append(clusterConnectors(), existing)...).Build()
 	err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "acme-slack", options{connector: "slack"})
 	if err == nil || !strings.Contains(err.Error(), "airo connection delete acme-slack") {
-		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestSlackWorkspaceOnlyForSlack(t *testing.T) {
-	c := fake.NewClientBuilder().WithObjects(clusterConnectors()...).Build()
-	err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "", options{connector: "cloudevents", slackWorkspace: "T1"})
-	if err == nil || err.Error() != "--slack-workspace is for a connector of type slack: cloudevents is of type cloudevents" {
 		t.Fatalf("err = %v", err)
 	}
 }
