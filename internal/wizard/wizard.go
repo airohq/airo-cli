@@ -117,6 +117,12 @@ func (w *Wizard) Note(text string) {
 	fmt.Fprintln(w.out, w.palette.Styles().Muted.Render(text))
 }
 
+// SpinUntilReady shows the wait for a resource, as ui.SpinUntilReady
+// does, on the wizard's terminal.
+func (w *Wizard) SpinUntilReady(ctx context.Context, subject string, wait func(context.Context, func(string)) error) error {
+	return ui.SpinUntilReady(ctx, w.in, w.out, subject, wait)
+}
+
 func (w *Wizard) Confirm(label string, def bool) (bool, error) {
 	hint := " (y/N)"
 	if def {

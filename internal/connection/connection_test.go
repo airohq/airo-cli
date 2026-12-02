@@ -13,6 +13,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"github.com/airohq/airo-cli/internal/await"
 	"github.com/airohq/airo-cli/internal/condition"
 	"github.com/airohq/airo-cli/internal/wizard"
 )
@@ -124,7 +125,7 @@ func TestCreateWizard(t *testing.T) {
 	// The second connector (slack), the suggested name, and yes to opening
 	// the link.
 	w := wizard.Plain(t.Context(), strings.NewReader("2\n\ny\n"), &prompts)
-	if err := create(t.Context(), &out, c, w, "acme", "", options{}); err != nil {
+	if err := create(t.Context(), &out, c, w, "acme", "", options{wait: await.Unset(time.Second)}); err != nil {
 		t.Fatalf("%v; prompts %q", err, &prompts)
 	}
 	get(t, c, "acme-slack")
@@ -228,21 +229,35 @@ func TestCreateExisting(t *testing.T) {
 	}
 }
 
-// An install that ends in a state waiting does not change stops the wait.
-func TestWaitInstalledStopsOnDuplicate(t *testing.T) {
+// A script with --wait waits for someone to install the app, and an
+// install that ends in a state waiting does not change fails it. The
+// Connection stays.
+func TestCreateInScriptWaitsForInstall(t *testing.T) {
 	c := operator(func(n int, conn *unstructured.Unstructured) map[string]any {
-		if n < 2 {
+		if n < 3 {
 			return installRequired(n, conn)
 		}
 		return ready("False", reasonDuplicate, "acme-other has this workspace")
 	})
-	conn := build("acme", "acme-slack", options{connector: "slack"})
-	if err := c.Create(t.Context(), conn); err != nil {
+	err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "", options{connector: "slack", wait: await.For(time.Second)})
+	want := "connection acme-slack cannot become ready: acme-other has this workspace. It stays: see why with airo connection describe acme-slack"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %q", err, want)
+	}
+	get(t, c, "acme-slack")
+}
+
+// The wizard does not wait for an install nobody started: it says what the
+// Connection waits for.
+func TestCreateWizardDeclinedInstall(t *testing.T) {
+	c := operator(installRequired)
+	var out, prompts bytes.Buffer
+	w := wizard.Plain(t.Context(), strings.NewReader("n\n"), &prompts)
+	if err := create(t.Context(), &out, c, w, "acme", "acme-slack", options{connector: "slack", wait: await.Unset(time.Second)}); err != nil {
 		t.Fatal(err)
 	}
-	_, err := waitInstalled(t.Context(), c, conn)
-	if err == nil || !strings.Contains(err.Error(), "acme-other has this workspace") {
-		t.Fatalf("err = %v", err)
+	if !strings.HasSuffix(out.String(), "  not ready: open the install link\n") || !strings.Contains(prompts.String(), "airo connection describe acme-slack") {
+		t.Errorf("output %q, prompts %q", &out, &prompts)
 	}
 }
 

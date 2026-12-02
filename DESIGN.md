@@ -218,14 +218,24 @@ tunnel 3000` serves a local port. A bare `airo agent` shows its resource command
   shows the change before it is saved. A command builds its writes on the
   `internal/dryrun` client, so that one flag covers them all.
 - **A create ends when the cluster has the resources**, as `kubectl
-  create` does. It neither checks references nor waits for them: a
-  resource that refers to one that does not exist yet, such as a
-  Connection before its Connector, is the cluster's to report in its
-  status, and works once the other exists. The command reads the cluster
-  only to offer choices, and waits only for what its own next step needs:
-  `airo agent create` for the ready Agent the person chats with, `airo
-  connection create` for the install link it prints. `list`, `get` and
-  `describe` show the rest.
+  create` does. It does not check references: a resource that refers to
+  one that does not exist yet, such as a Connection before its Connector,
+  is the cluster's to report in its status, and works once the other
+  exists. The command reads the cluster only to offer choices, and waits
+  for what it prints, such as a Connection's install link or a Tunnel's
+  URL. `list`, `get` and `describe` show the rest.
+- **`--wait` waits until the resources are ready**, on every command that
+  creates or changes a kind with a Ready condition, with `--timeout`
+  (default 5m). Ready is the condition True for the resource's current
+  generation, as `kubectl wait --for=condition=Ready` reads it, so one
+  package, `internal/await`, serves every kind. A command waits for the
+  resources of its own kind only, not for others it writes. A kind lists
+  the Ready reasons that waiting does not change, which fail the wait at
+  once, and those that wait for a person, such as an install. A script
+  waits only with `--wait`, and a timeout fails it. A wizard waits unless
+  `--wait=false`, with a spinner, and ends without an error at a reason
+  that waits for a person, at the timeout or at Ctrl-C, saying why the
+  resource is not ready. The resource stays whatever happens.
 - **A command takes nothing the person did not choose** where a default
   would act in their name, such as the events an agent answers. A script
   names them, and the wizard asks with no as the default.

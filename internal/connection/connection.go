@@ -20,6 +20,7 @@ import (
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/airohq/airo-cli/internal/await"
 	"github.com/airohq/airo-cli/internal/choice"
 	"github.com/airohq/airo-cli/internal/condition"
 	"github.com/airohq/airo-cli/internal/dryrun"
@@ -46,6 +47,9 @@ const tenantLabel = "airohq.dev/tenant"
 const (
 	reasonUnknownConnector  = "UnknownConnector"
 	reasonConnectorNotReady = "ConnectorNotReady"
+	reasonInstallRequired   = "InstallRequired"
+	reasonUninstalled       = "Uninstalled"
+	reasonNoTenant          = "NoTenant"
 	reasonDuplicate         = "Duplicate"
 	reasonTeamMismatch      = "TeamMismatch"
 	reasonScopesMissing     = "ScopesMissing"
@@ -88,6 +92,7 @@ func NewCommand(flags *genericclioptions.ConfigFlags, tenant func() string) *cob
 type options struct {
 	connector      string
 	slackWorkspace string
+	wait           *await.Options
 }
 
 func newCreateCommand(flags *genericclioptions.ConfigFlags, tenant func() string) *cobra.Command {
@@ -104,7 +109,8 @@ platform adds: list them with airo connector list.
 On a terminal, airo asks for what the flags leave out: the connector and
 the name. It then offers to open the install link in your browser and waits
 until the account is connected. Ctrl-C stops the wait; the Connection stays,
-and its install link works later too.
+and its install link works later too. A script with --wait waits too, until
+someone opens the link it prints.
 
 A Connection's name starts with the tenant's name, and NAME defaults to
 <tenant>-<connector>, such as acme-slack.
@@ -144,6 +150,7 @@ command prints the install link and ends.`,
 	cmd.Flags().StringVar(&o.slackWorkspace, "slack-workspace", "", "for a connector of type slack, the ID of the only Slack workspace the install may choose, such as T012AB3C4")
 	generic.CompleteFlag(cmd, "connector", CompleteConnectors(flags))
 	dry = dryrun.AddFlags(cmd)
+	o.wait = await.AddFlags(cmd)
 	return cmd
 }
 
@@ -214,36 +221,46 @@ func create(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizar
 		return err
 	}
 	printStatus(out, s)
-	if s.ready || s.installURL == "" || s.reason == reasonConnectorNotReady || w == nil {
-		// Nothing to install now, such as for a cloudevents Connection, or
-		// a Connector that does not exist or is not set up yet: the status
-		// says why, and the Connection works once the cause is gone.
+	if s.ready {
 		return nil
 	}
-	open, err := w.Confirm("Open the install link in your browser?", true)
-	if wizard.Canceled(err) {
-		open, err = false, nil
-	}
-	if err != nil {
-		return err
-	}
-	if !open {
-		w.Note("Open the install link to finish. Check the connection with airo connection get " + name)
-		return nil
-	}
-	openBrowser(s.installURL)
-	w.Note("Waiting for the install to finish. Ctrl-C stops waiting; the connection stays and the link keeps working.")
-	if s, err = waitInstalled(ctx, c, conn); err != nil {
-		if ctx.Err() != nil {
-			return nil
+	installing := false
+	if w != nil && s.installURL != "" && s.reason != reasonConnectorNotReady {
+		open, err := w.Confirm("Open the install link in your browser?", true)
+		if wizard.Canceled(err) {
+			open, err = false, nil
 		}
+		if err != nil {
+			return err
+		}
+		if open {
+			openBrowser(s.installURL)
+			installing = true
+		}
+	}
+	if err := o.wait.Wait(ctx, out, c, w, connectionKind(installing), conn); err != nil {
 		return err
 	}
-	fmt.Fprintln(out, "  ready")
-	if s.account != "" {
+	if s := statusOf(conn); s.ready && s.account != "" {
 		fmt.Fprintf(out, "  account:   %s\n", s.account)
 	}
 	return nil
+}
+
+// connectionKind is what --wait knows of a Connection's Ready reasons. A
+// refused install takes a new one; a blocked Connection waits for a
+// person to install the app, or for its Connector. installing: the person
+// is installing, so the wait goes on until the install ends.
+func connectionKind(installing bool) await.Kind {
+	k := await.Kind{
+		Noun:    "connection",
+		Refused: []string{reasonDuplicate, reasonTeamMismatch, reasonScopesMissing},
+		Blocked: []string{reasonUnknownConnector, reasonConnectorNotReady, reasonNoTenant},
+	}
+	if !installing {
+		k.Blocked = append(k.Blocked, reasonInstallRequired, reasonUninstalled)
+	}
+	return k
 }
 
 // build returns a new Connection with only the fields the flags set, so the
@@ -303,38 +320,12 @@ func printStatus(out io.Writer, s status) {
 // for the install link the command prints.
 func waitStatus(ctx context.Context, c client.Client, conn *unstructured.Unstructured) (status, error) {
 	var s status
-	err := poll(ctx, statusTimeout, c, conn, func(got status) bool {
-		s = got
-		return got.seen
+	err := condition.Wait(ctx, c, conn, statusTimeout, func(conn *unstructured.Unstructured) bool {
+		s = statusOf(conn)
+		return s.seen
 	})
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 		return s, fmt.Errorf("connection %s has no status after %s: the connection operator has not answered; are connections turned on in the tenant? It stays: check it with airo connection get %[1]s", conn.GetName(), statusTimeout)
 	}
 	return s, err
-}
-
-// waitInstalled reads the Connection into conn until it is Ready, or until
-// the install ends in a state that waiting does not change.
-func waitInstalled(ctx context.Context, c client.Client, conn *unstructured.Unstructured) (status, error) {
-	var s status
-	err := poll(ctx, 0, c, conn, func(got status) bool {
-		s = got
-		switch got.reason {
-		case reasonDuplicate, reasonTeamMismatch, reasonScopesMissing:
-			return got.seen
-		}
-		return got.ready
-	})
-	if err == nil && !s.ready {
-		return s, fmt.Errorf("connection %s is not ready: %s. Open the install link again to retry", conn.GetName(), s.message)
-	}
-	return s, err
-}
-
-// poll reads conn until done, for at most timeout, or without a limit for
-// zero.
-func poll(ctx context.Context, timeout time.Duration, c client.Client, conn *unstructured.Unstructured, done func(status) bool) error {
-	return condition.Wait(ctx, c, conn, timeout, func(conn *unstructured.Unstructured) bool {
-		return done(statusOf(conn))
-	})
 }

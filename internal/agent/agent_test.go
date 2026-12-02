@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +15,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/airohq/airo-cli/internal/await"
 )
 
 func resource(gvk schema.GroupVersionKind, name string, spec map[string]any) *unstructured.Unstructured {
@@ -48,7 +51,7 @@ func created(t *testing.T, c client.Client) *unstructured.Unstructured {
 func run(t *testing.T, c client.Client, o options) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
-	err := create(context.Background(), &out, c, "team", "my-agent", o, nil, 10*time.Millisecond)
+	err := create(context.Background(), &out, c, "team", "my-agent", o, nil, nil)
 	if err != nil && strings.Contains(err.Error(), "has no status") {
 		err = nil
 	}
@@ -249,14 +252,14 @@ func TestWaitReady(t *testing.T) {
 		want  string
 	}{
 		"ready":            {withConditions(condition("Accepted", "True", ""), condition("Ready", "True", "")), ""},
-		"refused":          {withConditions(condition("Compatible", "False", "Claude does not support provider OpenAI"), condition("Ready", "False", "blocked")), "cannot run: Claude does not support provider OpenAI"},
+		"refused":          {withConditions(condition("Compatible", "False", "Claude does not support provider OpenAI"), condition("Ready", "False", "blocked")), "cannot become ready: Claude does not support provider OpenAI"},
 		"not ready":        {withConditions(condition("Accepted", "True", ""), condition("Ready", "False", "building the snapshot")), "is not ready after 10ms: building the snapshot"},
 		"stale refusal":    {withConditions(map[string]any{"type": "Compatible", "status": "False", "message": "old", "observedGeneration": int64(7)}, condition("Ready", "False", "blocked")), "is not ready after"},
 		"no status":        {resource(agentGVK, "my-agent", nil), "has no status"},
-		"no Ready, no gap": {withConditions(condition("Accepted", "True", "")), "has no Ready condition"},
+		"no Ready, no gap": {withConditions(condition("Accepted", "True", "")), "the Agent has no Ready condition: this airo may be too old"},
 	} {
 		c := fake.NewClientBuilder().WithObjects(tc.agent).Build()
-		err := waitReady(context.Background(), c, resource(agentGVK, "my-agent", nil), 10*time.Millisecond, "It stays.")
+		err := await.For(10*time.Millisecond).Wait(context.Background(), io.Discard, c, nil, agentKind, resource(agentGVK, "my-agent", nil))
 		switch {
 		case tc.want == "" && err != nil:
 			t.Errorf("%s: waitReady = %v, want nil", name, err)

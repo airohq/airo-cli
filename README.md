@@ -434,6 +434,35 @@ as `https://NAME.tunnel.invalid`. A resource that refers to another one of
 the same dry run, as a RoleBinding refers to its Role, cannot be checked by
 the cluster, so it is shown as airo would send it.
 
+### Wait until it is ready
+
+**`--wait` waits until the resources a command made are ready**, as `kubectl
+wait --for=condition=Ready` does: until each one's Ready condition is True
+for its current generation. `airo agent create`, `airo agent update`, `airo
+connection create` and `airo trigger create` take it.
+
+```sh
+airo trigger create --connection acme-slack --agent assistant --on mention --wait
+airo agent create reviewer --prompt-file prompt.md --wait --timeout 10m
+```
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--wait` | true in a terminal's wizard, false in scripts | Wait until the resources are ready |
+| `--timeout` | `5m` | How long to wait |
+
+Without `--wait`, a script's command ends when the cluster has the
+resources, as `kubectl create` does. `list`, `get` and `describe` show
+whether they are ready, and `airo chat` waits for its agent itself. A wait
+that times out, or a resource the cluster refuses, such as a Trigger whose
+filter does not compile, fails the command with the cluster's reason. The
+resource stays either way: the cluster's state is behind, not the resource.
+
+**A wizard waits by default, with a spinner**, and stops early where waiting
+would not help: when the resource waits for a person, such as a Connection
+for its install, or at the timeout or Ctrl-C. It then says why the resource
+is not ready, and ends without an error. `--wait=false` turns the wait off.
+
 ## Chat
 
 Required capabilities: agents
@@ -624,8 +653,9 @@ Required capabilities: agents
 Run `airo agent` or `airo agents` to see the resource commands. To inspect an
 agent, use `airo agent get NAME`. To talk to it, use `airo chat -a NAME`.
 
-**`airo agent create` makes an agent from a prompt and waits until it is
-ready.**
+**`airo agent create` makes an agent from a prompt.** The wizard waits
+until it is ready, and a script with `--wait` ([Wait until it is
+ready](#wait-until-it-is-ready)).
 
 ```sh
 airo agent create                  # choose a name, instructions and skills
@@ -699,8 +729,9 @@ agent, or change it with `airo agent update`. Tools, an AgentTemplate
 (`spec.template.ref`) and the other fields of an Agent go in a file for
 `airo apply -f`, or change them with `airo agent edit NAME`.
 
-**`airo agent update` changes an agent's settings and waits until it is
-ready again.** Flags change only the settings they name. Without flags, on
+**`airo agent update` changes an agent's settings.** The wizard waits until
+it is ready again, and a script with `--wait`. Flags change only the
+settings they name. Without flags, on
 a terminal, it asks for each setting with the current value filled in, and
 Enter keeps it. Without `NAME` it asks for the agent first.
 
@@ -1246,7 +1277,6 @@ Created connection acme-slack in tenant acme
   connector: slack
   install:   https://connect.example.com/connections/acme-slack/install
 ? Open the install link in your browser? (Y/n) › y
-Waiting for the install to finish. Ctrl-C stops waiting; the connection stays and the link keeps working.
   ready
   account:   Acme
 ```
@@ -1282,9 +1312,10 @@ takes any name, as the API does: a Connection whose Connector does not
 exist, or is not ready, says so in its status, and works once the Connector
 does.
 
-**The command waits only for the install link**, which the cluster writes
-into the Connection's status. In a script it prints the link and ends. Open
-it to finish; the same link reconnects the account later, such as after the
+**The command waits for the install link**, which the cluster writes into
+the Connection's status. In a script it prints the link and ends, or with
+`--wait` waits until someone has installed the app. Open the link to
+finish; the same link reconnects the account later, such as after the
 app was removed from the workspace. A `cloudevents` Connection prints its
 webhook instead, and gets its token from a platform administrator. `airo
 connection get NAME` shows whether a Connection is ready, and `airo
@@ -1359,11 +1390,11 @@ sends each mention twice. Declining every preset in the wizard asks for a
 filter of your own. The other fields of a Trigger, such as `limits`, go in
 a file for `airo apply -f`.
 
-**The command ends when the cluster has the Triggers**, as `kubectl
-create` does. `airo trigger list` shows whether each is ready, and `airo
-trigger describe NAME` why not, such as a Connection that is not installed
-yet or a filter that does not compile. A Trigger is ready once what it
-waits for is.
+**The wizard waits until the Triggers are ready, and a script with
+`--wait`.** Without it the command ends when the cluster has them. `airo
+trigger list` shows whether each is ready, and `airo trigger describe NAME`
+why not, such as a Connection that is not installed yet or a filter that
+does not compile. A Trigger is ready once what it waits for is.
 
 ## Develop
 

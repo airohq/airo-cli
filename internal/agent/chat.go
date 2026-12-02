@@ -712,7 +712,7 @@ func awaitAgent(ctx context.Context, c client.Reader, ns, name string, in io.Rea
 		return a, err
 	}
 	if ui.Styled(errOut) && ui.IsTerminal(in) {
-		err = spinUntilReady(ctx, in, errOut, name, func(ctx context.Context, report func(string)) error {
+		err = ui.SpinUntilReady(ctx, in, errOut, "agent "+name, func(ctx context.Context, report func(string)) error {
 			return waitForSessions(ctx, check, report, readyPoll)
 		})
 	} else {

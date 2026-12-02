@@ -55,7 +55,7 @@ func TestUpdateChangesOnlyWhatIsNamed(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := updatable(tc.local)
 			var out bytes.Buffer
-			err := ignoreNoStatus(update(context.Background(), &out, c, "team", "my-agent", tc.ch, 0))
+			err := ignoreNoStatus(update(context.Background(), &out, c, "team", "my-agent", tc.ch, nil, nil))
 			if tc.err != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.err) {
 					t.Errorf("update = %v, want an error with %q", err, tc.err)
@@ -115,7 +115,7 @@ func TestUpdateWizardStartsFromTheCurrentValues(t *testing.T) {
 				t.Fatalf("askChanges = %v, after %s", err, &shown)
 			}
 			var out bytes.Buffer
-			if err := ignoreNoStatus(update(context.Background(), &out, c, "team", "my-agent", ch, 0)); err != nil {
+			if err := ignoreNoStatus(update(context.Background(), &out, c, "team", "my-agent", ch, nil, nil)); err != nil {
 				t.Fatal(err)
 			}
 			t.Logf("wizard:\n%s\nupdate:\n%s", &shown, &out)

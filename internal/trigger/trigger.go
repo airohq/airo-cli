@@ -24,6 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/airohq/airo-cli/internal/agent"
+	"github.com/airohq/airo-cli/internal/await"
 	"github.com/airohq/airo-cli/internal/choice"
 	"github.com/airohq/airo-cli/internal/connection"
 	"github.com/airohq/airo-cli/internal/dryrun"
@@ -38,6 +39,15 @@ import (
 var triggerGVK = schema.GroupVersionKind{Group: "triggers.airohq.dev", Version: "v1alpha1", Kind: "Trigger"}
 
 const resource = "triggers.triggers.airohq.dev"
+
+// What --wait knows of a Trigger's Ready reasons (trigger-operator API
+// v1alpha1). A refused Trigger needs a change; a blocked one waits for its
+// Connection or Agent, which a person makes or installs.
+var triggerKind = await.Kind{
+	Noun:    "trigger",
+	Refused: []string{"InvalidExpression", "InvalidReplyMode", "ConnectionOtherTenant"},
+	Blocked: []string{"ConnectionNotFound", "ConnectionNotReady", "AgentNotFound"},
+}
 
 // replyNone sends no replies, whatever the connector.
 const replyNone = "none"
@@ -100,6 +110,7 @@ type options struct {
 	on                []string
 	filter, message   string
 	reply             string
+	wait              *await.Options
 }
 
 func newCreateCommand(flags *genericclioptions.ConfigFlags, tenant func() string) *cobra.Command {
@@ -130,8 +141,9 @@ In scripts, give --on or --filter: airo takes no events you did not
 choose. --connection then defaults to the tenant's only connection, and
 --agent to the project's only agent or its default.
 
-The command ends when the cluster has the Triggers. airo trigger list
-shows whether each is ready, and airo trigger describe NAME why not.`,
+The wizard then waits until the Triggers are ready, and a script with
+--wait. Otherwise the command ends when the cluster has them: airo trigger
+list shows whether each is ready, and airo trigger describe NAME why not.`,
 		Example: `  airo trigger create
   airo trigger create --connection acme-slack --agent assistant --on mention,thread,dm
   airo trigger create helper --connection acme-slack --agent helper --on mention --reply channel
@@ -183,6 +195,7 @@ shows whether each is ready, and airo trigger describe NAME why not.`,
 	generic.CompleteFlag(cmd, "agent", agent.CompleteAgents(flags))
 	generic.CompleteFlag(cmd, "on", connection.CompletePresets(flags))
 	dry = dryrun.AddFlags(cmd)
+	o.wait = await.AddFlags(cmd)
 	return cmd
 }
 
@@ -259,7 +272,7 @@ func create(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizar
 	if reply != "" {
 		fmt.Fprintf(out, "  reply:      %s\n", reply)
 	}
-	return nil
+	return o.wait.Wait(ctx, out, c, w, triggerKind, triggers...)
 }
 
 // chooseEvents returns the presets to make Triggers for, of those the

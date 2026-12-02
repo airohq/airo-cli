@@ -13,6 +13,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"github.com/airohq/airo-cli/internal/await"
 	"github.com/airohq/airo-cli/internal/condition"
 	"github.com/airohq/airo-cli/internal/wizard"
 )
@@ -276,5 +277,51 @@ func TestCreateWizardOwnFilter(t *testing.T) {
 	}
 	if spec := trigger(t, c, "reactions"); spec["filter"] != `event.type == "reaction_added"` {
 		t.Errorf("spec = %v", spec)
+	}
+}
+
+// --wait waits until each Trigger is ready.
+func TestCreateWaits(t *testing.T) {
+	c := cluster(readyTrue, slackConnection("acme", "acme-slack"), agentObject("assistant"))
+	var out bytes.Buffer
+	o := options{on: []string{"mention", "dm"}, wait: await.For(time.Second)}
+	if err := create(t.Context(), &out, c, nil, "acme", "acme-web", "a", o); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(out.String(), "  agent:      assistant\n  ready\n") {
+		t.Errorf("output %q", &out)
+	}
+}
+
+// A refused Trigger fails the wait, and stays: the cluster reports it.
+func TestCreateWaitRefused(t *testing.T) {
+	invalid := map[string]any{"type": "Ready", "status": "False", "reason": "InvalidExpression", "message": "filter: undeclared reference to 'evnt'"}
+	c := cluster(invalid, slackConnection("acme", "acme-slack"), agentObject("assistant"))
+	o := options{filter: "evnt.type == 1", wait: await.For(time.Second)}
+	err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "acme-web", "a", o)
+	if err == nil || err.Error() != "trigger acme-web/a cannot become ready: filter: undeclared reference to 'evnt'. It stays: see why with airo trigger describe a" {
+		t.Fatalf("err = %v", err)
+	}
+	trigger(t, c, "a")
+}
+
+// The wizard waits by default, and stops at what a person has to do, such
+// as installing the app; a script with --wait waits on, and times out.
+func TestCreateWaitBlocked(t *testing.T) {
+	waiting := map[string]any{"type": "Ready", "status": "False", "reason": "ConnectionNotReady", "message": "connection acme-slack is not ready: InstallRequired"}
+	c := cluster(waiting, slackConnection("acme", "acme-slack"), agentObject("assistant"))
+	var out bytes.Buffer
+	w := wizard.Plain(t.Context(), strings.NewReader("\n"), &bytes.Buffer{})
+	o := options{connection: "acme-slack", agent: "assistant", on: []string{"mention"}, wait: await.Unset(time.Second)}
+	if err := create(t.Context(), &out, c, w, "acme", "acme-web", "a", o); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(out.String(), "  not ready: connection acme-slack is not ready: InstallRequired\n") {
+		t.Errorf("output %q", &out)
+	}
+	o = options{on: []string{"mention"}, wait: await.For(20 * time.Millisecond)}
+	err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "acme-web", "b", o)
+	if err == nil || !strings.Contains(err.Error(), "trigger acme-web/b is not ready after 20ms: connection acme-slack is not ready") {
+		t.Fatalf("err = %v", err)
 	}
 }

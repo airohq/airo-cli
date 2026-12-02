@@ -18,10 +18,10 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation"
-	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/airohq/airo-cli/internal/await"
 	"github.com/airohq/airo-cli/internal/choice"
 	"github.com/airohq/airo-cli/internal/dryrun"
 	"github.com/airohq/airo-cli/internal/generic"
@@ -47,7 +47,7 @@ var runtimes = []string{"claude", "codex", "kagent", "byo"}
 
 const runtimeBYO = "byo"
 
-// How long create waits for the Agent to be ready. The cluster builds the
+// How long airo agent skill waits for the Agent to be ready. The cluster builds the
 // Agent's runtime first, which takes longer than a Tunnel's URLs.
 const readyTimeout = 3 * time.Minute
 
@@ -102,10 +102,12 @@ type options struct {
 func newCreateCommand(flags *genericclioptions.ConfigFlags) *cobra.Command {
 	var o options
 	var dry *dryrun.Options
+	var wait *await.Options
 	cmd := &cobra.Command{
 		Use:   "create [NAME]",
 		Short: "Create an agent from a prompt",
-		Long: `Create makes an Agent in the project and waits until it is ready.
+		Long: `Create makes an Agent in the project. The wizard then waits until it
+is ready, and a script with --wait; airo chat waits for it too.
 
 By default the agent uses an existing project Harness. The wizard offers
 the project's Harness and model choices and highlights the defaults. Use
@@ -163,7 +165,7 @@ Tools and the other fields of an Agent go in a file, for airo apply -f.`,
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			return create(ctx, cmd.OutOrStdout(), dry.Client(c), ns, name, o, w, readyTimeout)
+			return create(ctx, cmd.OutOrStdout(), dry.Client(c), ns, name, o, w, wait)
 		},
 	}
 	cmd.Flags().StringVar(&o.prompt, "prompt", "", "the agent's system prompt")
@@ -177,6 +179,7 @@ Tools and the other fields of an Agent go in a file, for airo apply -f.`,
 	cmd.Flags().StringArrayVar(&o.skills, "skill", nil, "a skill's source, such as https://github.com/OWNER/REPO/tree/main/PATH; repeat for more")
 	completeAgentRefs(cmd, flags)
 	dry = dryrun.AddFlags(cmd)
+	wait = await.AddFlags(cmd)
 	return cmd
 }
 
@@ -200,9 +203,9 @@ func readPrompt(in io.Reader, path string) (string, error) {
 	return string(data), nil
 }
 
-// create resolves the flags against the project, creates the Agent and waits
-// until it is ready.
-func create(ctx context.Context, out io.Writer, c client.Client, ns, name string, o options, w *wizard.Wizard, timeout time.Duration) error {
+// create resolves the flags against the project, creates the Agent and
+// waits until it is ready as wait says.
+func create(ctx context.Context, out io.Writer, c client.Client, ns, name string, o options, w *wizard.Wizard, wait *await.Options) error {
 	if w != nil && strings.TrimSpace(o.prompt) == "" {
 		var err error
 		if o.prompt, err = w.Required("Instructions"); err != nil {
@@ -287,12 +290,7 @@ func create(ctx context.Context, out io.Writer, c client.Client, ns, name string
 	for _, p := range skills {
 		fmt.Fprintf(out, "  skill:    %s  %s\n", p.Name, p)
 	}
-	stays := fmt.Sprintf("It stays in the project: delete it with airo agent delete %s, or change it with airo agent update %[1]s", a.GetName())
-	if err := waitReady(ctx, c, a, timeout, stays); err != nil {
-		return err
-	}
-	fmt.Fprintln(out, "  ready")
-	return nil
+	return wait.Wait(ctx, out, c, w, agentKind, a)
 }
 
 // build returns a new Agent with only the fields the flags set, so the API's
@@ -381,60 +379,36 @@ func runtime(h *unstructured.Unstructured) string {
 	return ""
 }
 
-// waitReady reads the Agent into a until the cluster has made it ready.
-// stays tells the person what became of the change when the Agent is not
-// ready.
-func waitReady(ctx context.Context, c client.Client, a *unstructured.Unstructured, timeout time.Duration, stays string) error {
-	var (
-		reason  string
-		seen    bool
-		ready   bool
-		refused bool
-	)
-	local := a.GetLabels()[localAgentLabel] == "true"
-	waiting, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	err := wait.PollUntilContextCancel(waiting, time.Second, true, func(ctx context.Context) (bool, error) {
-		if err := c.Get(ctx, client.ObjectKeyFromObject(a), a); err != nil {
-			return false, err
-		}
-		s := stateOf(a)
-		ready, refused, seen, reason = s.ready, s.refused, s.seen, s.reason
-		if local {
-			// Kagent may still report missing dependencies from before the
-			// CLI finished creating them. Wait for its next reconciliation.
-			if ready {
-				if _, err := resolveAgentTunnel(ctx, c, a); err != nil {
-					ready, reason = false, err.Error()
-				}
+// agentKind is what --wait knows of an Agent: it is ready when its Ready
+// condition is, and refused when another condition is False for its
+// current generation, such as a model its Harness cannot use.
+var agentKind = await.Kind{Noun: "agent", State: agentReadiness}
+
+func agentReadiness(ctx context.Context, c client.Client, a *unstructured.Unstructured) await.State {
+	s := stateOf(a)
+	st := await.State{Ready: s.ready, Seen: s.seen, Refused: s.refused && !s.ready, Why: s.reason}
+	if a.GetLabels()[localAgentLabel] == "true" {
+		// Kagent may still report missing dependencies from before the CLI
+		// finished creating them. Wait for its next reconciliation.
+		st.Refused = false
+		if st.Ready {
+			if _, err := resolveAgentTunnel(ctx, c, a); err != nil {
+				st.Ready, st.Why = false, err.Error()
 			}
-			return ready, nil
 		}
-		return ready || refused, nil
-	})
-	name := a.GetNamespace() + "/" + a.GetName()
-	switch {
-	case ready:
-		return nil
-	case ctx.Err() != nil:
-		// Interrupted. The Agent stays, as any created resource does.
-		return ctx.Err()
-	case local && waiting.Err() != nil:
-		if reason == "" {
-			reason = "waiting for the dedicated relay"
+		if !st.Ready && st.Why == "" {
+			st.Why = "waiting for the dedicated relay"
 		}
-		return fmt.Errorf("local agent %s is not ready after %s: %s. Check the Agent and its relay resources in the project. %s", name, timeout, reason, stays)
-	case refused:
-		return fmt.Errorf("agent %s cannot run: %s. %s", name, reason, stays)
-	case waiting.Err() == nil:
-		return err
-	case !seen:
-		return fmt.Errorf("agent %s has no status after %s: the cluster has not answered; are agents turned on in this project? %s", name, timeout, stays)
-	case reason == "":
-		// A cluster whose Agents differ from what this version knows.
-		return fmt.Errorf("agent %s has no Ready condition after %s: this airo may be too old for the cluster, update it", name, timeout)
 	}
-	return fmt.Errorf("agent %s is not ready after %s: %s. %s", name, timeout, reason, stays)
+	switch {
+	case st.Ready || st.Why != "":
+	case !s.seen:
+		st.Why = "waiting for the cluster to answer"
+	default:
+		// A cluster whose Agents differ from what this version knows.
+		st.Why = "the Agent has no Ready condition: this airo may be too old for the cluster, update it"
+	}
+	return st
 }
 
 // agentState is what an Agent's conditions say.
