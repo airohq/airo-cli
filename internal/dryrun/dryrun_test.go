@@ -120,7 +120,7 @@ func TestDryRunFlagErrors(t *testing.T) {
 		want string
 	}{
 		{[]string{"-o", "yaml"}, "shows what a dry run would do"},
-		{[]string{"--dry-run=server", "-o", "wide"}, "-o wide is not supported"},
+		{[]string{"--dry-run=server", "-o", "wide"}, "`-o wide` is not supported"},
 		{[]string{"--dry-run=maybe"}, "Invalid dry-run value"},
 	} {
 		if _, _, err := command(t, c, createBoth, tt.args...); err == nil || !strings.Contains(err.Error(), tt.want) {

@@ -148,7 +148,7 @@ func TestCreateInScript(t *testing.T) {
 func TestCreateInScriptNeedsEvents(t *testing.T) {
 	c := cluster(readyTrue, slackConnection("acme", "acme-slack"), agentObject("assistant"))
 	err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "acme-web", "", options{})
-	if err == nil || err.Error() != "choose the events with --on: connector slack of connection acme-slack offers mention, thread, dm, all, or use --filter" {
+	if err == nil || err.Error() != "choose the events with `--on`: connector slack of connection acme-slack offers mention, thread, dm, all, or use `--filter`" {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -204,7 +204,7 @@ func TestCreateCustomFilter(t *testing.T) {
 func TestCreateInScriptNeedsAChoice(t *testing.T) {
 	c := cluster(readyTrue, slackConnection("acme", "acme-slack"), slackConnection("acme", "acme-support"), agentObject("assistant"))
 	err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "acme-web", "", options{})
-	if err == nil || !strings.Contains(err.Error(), "tenant acme has 2 connections and no default, name one with --connection: acme-slack (slack, Acme), acme-support (slack, Acme)") {
+	if err == nil || !strings.Contains(err.Error(), "tenant acme has 2 connections and no default, name one with `--connection`: acme-slack (slack, Acme), acme-support (slack, Acme)") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -212,7 +212,7 @@ func TestCreateInScriptNeedsAChoice(t *testing.T) {
 func TestCreateRefusesUnofferedEventsAndReply(t *testing.T) {
 	c := cluster(readyTrue, slackConnection("acme", "acme-slack"), agentObject("assistant"))
 	for o, want := range map[*options]string{
-		{on: []string{"push"}}:               "--on push: connector slack of connection acme-slack offers mention, thread, dm, all, or use --filter",
+		{on: []string{"push"}}:               "`--on push`: connector slack of connection acme-slack offers mention, thread, dm, all, or use `--filter`",
 		{on: []string{"dm"}, reply: "email"}: "replies to thread, channel, or none",
 		{on: []string{"thread"}}:             "",
 	} {
@@ -254,7 +254,7 @@ func TestCreatePresetsOfOtherConnectors(t *testing.T) {
 		t.Errorf("output %q", &out)
 	}
 	err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "acme-web", "", options{connection: "acme-hooks"})
-	if err == nil || err.Error() != "choose the events with --on: connector hooks of connection acme-hooks offers no presets, or use --filter" {
+	if err == nil || err.Error() != "choose the events with `--on`: connector hooks of connection acme-hooks offers no presets, or use `--filter`" {
 		t.Fatalf("err = %v", err)
 	}
 	gone := connectionOf("acme", "acme-gone", "gone")
@@ -293,7 +293,7 @@ func TestCreateWaits(t *testing.T) {
 	if err := create(t.Context(), &out, c, nil, "acme", "acme-web", "a", o); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(out.String(), "  agent:      assistant\n  ready\n") {
+	if !strings.HasSuffix(out.String(), "  agent:      assistant\n  ✓ ready\n") {
 		t.Errorf("output %q", &out)
 	}
 }
@@ -304,7 +304,7 @@ func TestCreateWaitRefused(t *testing.T) {
 	c := cluster(invalid, slackConnection("acme", "acme-slack"), agentObject("assistant"))
 	o := options{filter: "evnt.type == 1", wait: await.For(time.Second)}
 	err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "acme-web", "a", o)
-	if err == nil || err.Error() != "trigger acme-web/a cannot become ready: filter: undeclared reference to 'evnt'. It stays: see why with airo trigger describe a" {
+	if err == nil || err.Error() != "trigger acme-web/a cannot become ready: filter: undeclared reference to 'evnt'. It stays: see why with `airo trigger describe a`" {
 		t.Fatalf("err = %v", err)
 	}
 	trigger(t, c, "a")
@@ -321,7 +321,7 @@ func TestCreateWaitBlocked(t *testing.T) {
 	if err := create(t.Context(), &out, c, w, "acme", "acme-web", "a", o); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(out.String(), "  not ready: connection acme-slack is not ready: InstallRequired\n") {
+	if !strings.HasSuffix(out.String(), "  ! not ready: connection acme-slack is not ready: InstallRequired\n") {
 		t.Errorf("output %q", &out)
 	}
 	o = options{on: []string{"mention"}, wait: await.For(20 * time.Millisecond)}

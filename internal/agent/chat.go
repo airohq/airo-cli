@@ -115,7 +115,7 @@ func runChat(ctx context.Context, cmd *cobra.Command, flags *genericclioptions.C
 			}
 			name, err := picker.One(ctx, input, errOut, "agent", names, -1)
 			if err == nil && name == "" {
-				err = errors.New("no agent chosen: name one with --agent")
+				err = errors.New("no agent chosen: name one with `--agent`")
 			}
 			return name, err
 		}
@@ -168,7 +168,7 @@ func runChat(ctx context.Context, cmd *cobra.Command, flags *genericclioptions.C
 	id := o.resume
 	if o.cont {
 		if id = store.get(key); id == "" {
-			return fmt.Errorf("this machine remembers no session with agent %s/%s: start one with airo chat, or name one with --resume", ns, agent)
+			return fmt.Errorf("this machine remembers no session with agent %s/%s: start one with `airo chat`, or name one with `--resume`", ns, agent)
 		}
 	}
 
@@ -193,7 +193,7 @@ func runChat(ctx context.Context, cmd *cobra.Command, flags *genericclioptions.C
 	}
 	s.remember = func(id string) {
 		if err := store.put(key, id); err != nil {
-			fmt.Fprintf(s.errOut, "Could not remember the session for --continue: %v\n", err)
+			fmt.Fprintln(s.errOut, s.theme().Message(fmt.Sprintf("Could not remember the session for `--continue`: %v", err)))
 		}
 	}
 	switch {
@@ -260,7 +260,7 @@ func pick(ctx context.Context, c client.Client, ns, name string, ask func([]stri
 	sort.Strings(names)
 	switch {
 	case len(names) == 0:
-		return "", fmt.Errorf("project %s has no agent: make one with airo agent create", ns)
+		return "", fmt.Errorf("project %s has no agent: make one with `airo agent create`", ns)
 	case len(names) == 1:
 		return names[0], nil
 	}
@@ -270,7 +270,7 @@ func pick(ctx context.Context, c client.Client, ns, name string, ask func([]stri
 	if ask != nil {
 		return ask(names)
 	}
-	return "", fmt.Errorf("project %s has %d agents and no default, name one with --agent: %s", ns, len(names), strings.Join(names, ", "))
+	return "", fmt.Errorf("project %s has %d agents and no default, name one with `--agent`: %s", ns, len(names), strings.Join(names, ", "))
 }
 
 // endpoint returns the address of the agents' API for the project.
@@ -523,7 +523,7 @@ func (s *session) converse(ctx context.Context, in *lines) error {
 			return nil
 		case errors.As(err, &failed):
 			// The session takes the next prompt.
-			fmt.Fprintf(s.errOut, "Error: %v\n", err)
+			s.theme().PrintError(s.errOut, err)
 		case err != nil:
 			s.left()
 			return err
@@ -553,11 +553,15 @@ func (s *session) left() {
 // resumeHint names this session explicitly, even if another run has since
 // changed which session --continue would choose.
 func (s *session) resumeHint() {
-	styles := ui.NewStyles(s.errOut)
+	s.theme().ResumeHint(s.errOut, fmt.Sprintf("airo chat -a %s -r %s", s.agent, s.id))
+}
+
+// theme is the terminal chat's resolved theme, or the stream's own.
+func (s *session) theme() ui.Styles {
 	if s.styles != nil {
-		styles = *s.styles
+		return *s.styles
 	}
-	styles.ResumeHint(s.errOut, fmt.Sprintf("airo chat -a %s -r %s", s.agent, s.id))
+	return ui.NewStyles(s.errOut)
 }
 
 // printer is the output of a turn. The wire and snapshot handling are the

@@ -33,7 +33,7 @@ func TestResourceEdit(t *testing.T) {
 			wantPatch: `"color":"blue"`, wantOutput: `"color": "blue"`},
 		{name: "unchanged", args: []string{"widgets", "edit", "sample"}, script: `true`, wantOutput: "Edit cancelled, no changes made."},
 		{name: "selector", args: []string{"widgets", "edit", "sample", "-l", "env=test"}, wantError: "--selector"},
-		{name: "table output", args: []string{"widgets", "edit", "sample", "-o", "wide"}, wantError: "-o yaml or -o json"},
+		{name: "table output", args: []string{"widgets", "edit", "sample", "-o", "wide"}, wantError: "`-o yaml` or `-o json`"},
 		{name: "missing name", args: []string{"widgets", "edit"}, wantError: "edit NAME"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

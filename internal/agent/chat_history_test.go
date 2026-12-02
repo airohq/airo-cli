@@ -106,7 +106,7 @@ func TestResumeStopsWhenHistoryCannotBeLoaded(t *testing.T) {
 			status int
 			want   string
 		}{
-			{"missing", http.StatusOK, "see yours with airo session list"},
+			{"missing", http.StatusOK, "see yours with `airo session list`"},
 			{"not yours", http.StatusForbidden, "no session ctx-1 of yours"},
 			{"unavailable", http.StatusServiceUnavailable, "load session ctx-1"},
 		} {

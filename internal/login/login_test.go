@@ -156,7 +156,7 @@ func TestChooseLoginTenant(t *testing.T) {
 		if got != tt.want || (err != nil) != tt.wantError {
 			t.Errorf("saved %q, memberships %v: got %q, %v", tt.saved, tt.memberships, got, err)
 		}
-		if tt.wantError && !strings.Contains(err.Error(), "--tenant NAME: acme, beta") {
+		if tt.wantError && !strings.Contains(err.Error(), "`--tenant NAME`: acme, beta") {
 			t.Errorf("missing noninteractive choices: %v", err)
 		}
 	}

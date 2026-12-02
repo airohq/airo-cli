@@ -74,7 +74,7 @@ func NewCommand(flags *genericclioptions.ConfigFlags) *cobra.Command {
 			if len(args) == 0 {
 				return cmd.Help()
 			}
-			return fmt.Errorf("unknown agent verb %q: see airo agent --help for verbs, or use airo chat to send a prompt", args[0])
+			return fmt.Errorf("unknown agent verb %q: see `airo agent --help` for verbs, or use `airo chat` to send a prompt", args[0])
 		},
 	}
 	create, update := newCreateCommand(flags), newUpdateCommand(flags)
@@ -142,7 +142,7 @@ Tools and the other fields of an Agent go in a file, for airo apply -f.`,
 				return err
 			}
 			if w == nil && o.promptFile == "" && strings.TrimSpace(o.prompt) == "" {
-				return fmt.Errorf("provide instructions with --prompt or --prompt-file")
+				return fmt.Errorf("provide instructions with `--prompt` or `--prompt-file`")
 			}
 			// A source airo cannot read fails before anything is asked or sent.
 			for _, arg := range o.skills {
@@ -266,7 +266,7 @@ func create(ctx context.Context, out io.Writer, c client.Client, ns, name string
 	}
 	if err := c.Create(ctx, a); err != nil {
 		if apierrors.IsAlreadyExists(err) {
-			return fmt.Errorf("agent %s/%s exists: pick another name, or delete it with airo agent delete %s", ns, name, name)
+			return fmt.Errorf("agent %s/%s exists: pick another name, or delete it with `airo agent delete %s`", ns, name, name)
 		}
 		return fmt.Errorf("create agent %s/%s: %w", ns, name, err)
 	}
@@ -336,10 +336,10 @@ type kindRef struct {
 }
 
 // An agent needs a Harness and a model, and has neither without the platform.
-const agentNeedsOne = "an agent needs one: ask who runs the platform, or add one with airo apply -f"
+const agentNeedsOne = "an agent needs one: ask who runs the platform, or add one with `airo apply -f`"
 
 var (
-	agents    = kindRef{agentGVK, choice.Kind{Noun: "agent", Plural: "agents", Flag: "--agent", Missing: "make one with airo agent create"}}
+	agents    = kindRef{agentGVK, choice.Kind{Noun: "agent", Plural: "agents", Flag: "--agent", Missing: "make one with `airo agent create`"}}
 	harnesses = kindRef{harnessGVK, choice.Kind{Noun: "harness", Plural: "harnesses", Flag: "--harness", Marker: "airohq.dev/default-harness", Note: runtime, Missing: agentNeedsOne}}
 	models    = kindRef{modelConfigGVK, choice.Kind{Noun: "model", Plural: "models", Flag: "--model", Marker: "airohq.dev/default-model", Missing: agentNeedsOne}}
 )

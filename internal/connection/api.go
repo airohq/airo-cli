@@ -29,7 +29,7 @@ type Info struct {
 var connections = choice.Kind{
 	Noun: "connection", Plural: "connections", Flag: "--connection",
 	Note:    note,
-	Missing: "create one with airo connection create",
+	Missing: "create one with `airo connection create`",
 }
 
 // note says what a Connection connects, in the list of choices.

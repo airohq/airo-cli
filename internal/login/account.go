@@ -98,7 +98,7 @@ func accountContext(cfg *clientcmdapi.Config, account string) (string, error) {
 		if all := accounts(cfg); len(all) > 0 {
 			return "", fmt.Errorf("no account %q: your accounts are %s", account, strings.Join(all, ", "))
 		}
-		return "", fmt.Errorf("no account %q: sign in with airo login", account)
+		return "", fmt.Errorf("no account %q: sign in with `airo login`", account)
 	}
 	if last := lastContext(cfg.AuthInfos[account]); slices.Contains(names, last) {
 		return last, nil
@@ -201,7 +201,7 @@ func accountFor(cfg *clientcmdapi.Config, o oidc, name, expected string) (string
 		case err != nil:
 			return "", nil, fmt.Errorf("the kubeconfig already has a user named %q that does not sign in through the platform: rename or remove it, then sign in again", name)
 		case theirs.session != "":
-			return "", nil, fmt.Errorf("the account name %q is %s's: choose another with --name", name, theirs.session)
+			return "", nil, fmt.Errorf("the account name %q is %s's: choose another with `--name`", name, theirs.session)
 		}
 		// An entry without a session is from before accounts, as make
 		// login wrote them: the sign-in takes it over.

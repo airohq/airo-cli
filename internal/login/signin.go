@@ -26,7 +26,7 @@ import (
 // written again.
 func run(ctx context.Context, in io.Reader, out, prompt io.Writer, flags *genericclioptions.ConfigFlags, p platform, name, tenant string) error {
 	if *flags.Context != "" {
-		return errors.New("airo login names its entries after your account and tenants: choose a tenant with --tenant")
+		return errors.New("airo login names its entries after your account and tenants: choose a tenant with `--tenant`")
 	}
 	expected := *flags.AuthInfoName
 	access := flags.ToRawKubeConfigLoader().ConfigAccess()
@@ -153,10 +153,10 @@ func run(ctx context.Context, in io.Reader, out, prompt io.Writer, flags *generi
 	writeSelection(out, tenant, cfg.Contexts[cfg.CurrentContext].Namespace)
 	fmt.Fprintf(out, "  groups:    %s\n", strings.Join(who.Groups, ", "))
 	if len(memberships) > 1 {
-		fmt.Fprintf(out, "Your tenants: %s. Switch with airo tenant NAME\n", strings.Join(memberships, ", "))
+		ui.Next(out, fmt.Sprintf("Your tenants: %s. Switch with:", strings.Join(memberships, ", ")), "airo tenant NAME")
 	}
 	if all := accounts(cfg); len(all) > 1 {
-		fmt.Fprintf(out, "Your accounts: %s. Switch with airo account NAME\n", strings.Join(all, ", "))
+		ui.Next(out, fmt.Sprintf("Your accounts: %s. Switch with:", strings.Join(all, ", ")), "airo account NAME")
 	}
 	if _, err := exec.LookPath("airo"); err != nil {
 		fmt.Fprintln(prompt, "airo is not on your PATH. The kubeconfig runs it by name, so add it there.")
@@ -252,7 +252,7 @@ func chooseLoginTenant(ctx context.Context, in io.Reader, prompt io.Writer, last
 		if slices.Contains(memberships, last) {
 			return last, nil
 		}
-		return "", fmt.Errorf("choose a tenant with --tenant NAME: %s", strings.Join(memberships, ", "))
+		return "", fmt.Errorf("choose a tenant with `--tenant NAME`: %s", strings.Join(memberships, ", "))
 	}
 	tenant, err := picker.One(ctx, in, prompt, "tenant", memberships, slices.Index(memberships, last))
 	if err == nil && tenant == "" {

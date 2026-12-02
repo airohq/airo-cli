@@ -40,10 +40,11 @@ func AddResourceHandler(cmd *cobra.Command, flags *genericclioptions.ConfigFlags
 			return
 		}
 		if shown, err := showKindHelp(cmd, flags, words); !shown {
-			fmt.Fprintf(c.ErrOrStderr(), "Error: %v\n\n", err)
+			ui.PrintError(c.ErrOrStderr(), err)
+			fmt.Fprintln(c.ErrOrStderr())
 			rootHelp(c, args)
 		} else if err != nil {
-			fmt.Fprintf(c.ErrOrStderr(), "Error: %v\n", err)
+			ui.PrintError(c.ErrOrStderr(), err)
 		}
 	})
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {

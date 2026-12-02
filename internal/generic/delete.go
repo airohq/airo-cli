@@ -47,7 +47,7 @@ func deleteRunner(cmd *cobra.Command, flags *genericclioptions.ConfigFlags, afte
 				switch f.Name {
 				case "dry-run", "wait", "timeout", "output":
 				default:
-					flagErr = fmt.Errorf("--%s is not supported by delete NAME", f.Name)
+					flagErr = fmt.Errorf("`--%s` is not supported by delete NAME", f.Name)
 				}
 			}
 		})

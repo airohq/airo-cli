@@ -102,7 +102,7 @@ cluster's, are not listed and not switched to.`,
 				return err
 			}
 			if current {
-				fmt.Fprintln(cmd.ErrOrStderr(), "Removed the active context. Use 'airo context NAME' to select another sign-in.")
+				ui.Next(cmd.ErrOrStderr(), "Removed the active context. Select another sign-in with:", "airo context NAME")
 			}
 			_, err = fmt.Fprintf(cmd.OutOrStdout(), "Deleted context %s\n", name)
 			return err
@@ -160,11 +160,11 @@ and a new sign-in is made with airo login.`,
 // sign-in name, or into the current context when name is empty.
 func setContext(out io.Writer, access clientcmd.ConfigAccess, name string, p platform, namespace string) error {
 	if p.server == "" && p.ca == nil && p.issuer == "" && p.clientID == "" && namespace == "" {
-		return errors.New("nothing to set: pass --server, --certificate-authority, --issuer, --client-id or -n")
+		return errors.New("nothing to set: pass `--server`, `--certificate-authority`, `--issuer`, `--client-id` or `-n`")
 	}
 	if p.server != "" {
 		if u, err := url.Parse(p.server); err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
-			return fmt.Errorf("--server %q is not an address such as https://api.example.com", p.server)
+			return fmt.Errorf("`--server %q` is not an address such as https://api.example.com", p.server)
 		}
 	}
 	cfg, err := access.GetStartingConfig()
@@ -173,7 +173,7 @@ func setContext(out io.Writer, access clientcmd.ConfigAccess, name string, p pla
 	}
 	names := signIns(cfg)
 	if len(names) == 0 {
-		return errors.New("the kubeconfig has no sign-in: make one with airo login")
+		return errors.New("the kubeconfig has no sign-in: make one with `airo login`")
 	}
 	if name == "" {
 		name = cfg.CurrentContext
@@ -188,7 +188,7 @@ func setContext(out io.Writer, access clientcmd.ConfigAccess, name string, p pla
 	if p.server != "" || p.ca != nil {
 		cluster := cfg.Clusters[kctx.Cluster]
 		if cluster == nil {
-			return fmt.Errorf("context %q names the cluster %q, which the kubeconfig does not have: sign in again with airo login --server", name, kctx.Cluster)
+			return fmt.Errorf("context %q names the cluster %q, which the kubeconfig does not have: sign in again with `airo login --server`", name, kctx.Cluster)
 		}
 		if p.server != "" {
 			cluster.Server = p.server
@@ -256,7 +256,7 @@ func switchContext(out io.Writer, access clientcmd.ConfigAccess, store previousS
 	}
 	names := signIns(cfg)
 	if len(names) == 0 {
-		return errors.New("the kubeconfig has no sign-in: make one with airo login")
+		return errors.New("the kubeconfig has no sign-in: make one with `airo login`")
 	}
 	switch target {
 	case "":
@@ -271,7 +271,7 @@ func switchContext(out io.Writer, access clientcmd.ConfigAccess, store previousS
 		}
 	case previousArg:
 		if target = store.get(); target == "" {
-			return errors.New("this machine remembers no previous context: name one, or choose with airo context")
+			return errors.New("this machine remembers no previous context: name one, or choose with `airo context`")
 		}
 	}
 	if _, err := oidcOf(cfg, target); err != nil {
@@ -290,7 +290,7 @@ func switchContext(out io.Writer, access clientcmd.ConfigAccess, store previousS
 	// Only a sign-in is remembered, because "-" switches to nothing else.
 	if _, err := oidcOf(cfg, previous); err == nil {
 		if err := store.put(previous); err != nil {
-			return fmt.Errorf("switched to context %s, but could not remember %s for airo context -: %w", target, previous, err)
+			return fmt.Errorf("switched to context %s, but could not remember %s for `airo context -`: %w", target, previous, err)
 		}
 	}
 	fmt.Fprintf(out, "Switched to context %s\n", target)
@@ -316,7 +316,7 @@ func listContexts(out io.Writer, access clientcmd.ConfigAccess) error {
 	}
 	names := signIns(cfg)
 	if len(names) == 0 {
-		return errors.New("the kubeconfig has no sign-in: make one with airo login")
+		return errors.New("the kubeconfig has no sign-in: make one with `airo login`")
 	}
 	w := printers.GetNewTabWriter(out)
 	fmt.Fprintln(w, "CURRENT\tNAME\tNAMESPACE")

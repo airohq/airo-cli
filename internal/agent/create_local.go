@@ -66,7 +66,7 @@ func provisionLocalRelay(ctx context.Context, c client.Client, a *unstructured.U
 	// Tunnel call grant. It cannot resolve to an unrelated existing Role.
 	roleName := "airo-local-call-" + string(a.GetUID())
 	if a.GetUID() == "" {
-		dryrun.Note(c, "the API server gives the Agent its UID, which ends the Role's name: --dry-run=server shows it")
+		dryrun.Note(c, "the API server gives the Agent its UID, which ends the Role's name: `--dry-run=server` shows it")
 	}
 	policy := &unstructured.Unstructured{}
 	policy.SetGroupVersionKind(egressPolicyGVK)

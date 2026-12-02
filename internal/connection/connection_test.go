@@ -137,7 +137,7 @@ func TestCreateWizard(t *testing.T) {
 			t.Errorf("prompts %q do not ask %q", &prompts, want)
 		}
 	}
-	if !strings.HasSuffix(out.String(), "  ready\n  account:   Acme\n") {
+	if !strings.HasSuffix(out.String(), "  ✓ ready\n  account:   Acme\n") {
 		t.Errorf("output %q", &out)
 	}
 }
@@ -177,7 +177,7 @@ func TestCreateInScriptChoosesConnector(t *testing.T) {
 	}
 	get(t, c, "acme-slack")
 	err := create(t.Context(), &bytes.Buffer{}, operator(installRequired), nil, "acme", "", options{})
-	if err == nil || !strings.Contains(err.Error(), "the cluster has 2 connectors and no default, name one with --connector") {
+	if err == nil || !strings.Contains(err.Error(), "the cluster has 2 connectors and no default, name one with `--connector`") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -240,7 +240,7 @@ func TestCreateInScriptWaitsForInstall(t *testing.T) {
 		return ready("False", reasonDuplicate, "acme-other has this workspace")
 	})
 	err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "", options{connector: "slack", wait: await.For(time.Second)})
-	want := "connection acme-slack cannot become ready: acme-other has this workspace. It stays: see why with airo connection describe acme-slack"
+	want := "connection acme-slack cannot become ready: acme-other has this workspace. It stays: see why with `airo connection describe acme-slack`"
 	if err == nil || err.Error() != want {
 		t.Fatalf("err = %v, want %q", err, want)
 	}
@@ -256,7 +256,7 @@ func TestCreateWizardDeclinedInstall(t *testing.T) {
 	if err := create(t.Context(), &out, c, w, "acme", "acme-slack", options{connector: "slack", wait: await.Unset(time.Second)}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(out.String(), "  not ready: open the install link\n") || !strings.Contains(prompts.String(), "airo connection describe acme-slack") {
+	if !strings.HasSuffix(out.String(), "  ! not ready: open the install link\n") || !strings.HasSuffix(prompts.String(), "See why with:\nairo connection describe acme-slack\n") {
 		t.Errorf("output %q, prompts %q", &out, &prompts)
 	}
 }
@@ -288,7 +288,7 @@ func TestCreateShowsClusterTextSafely(t *testing.T) {
 	if err := create(t.Context(), &out, c, w, "acme", "acme-slack", options{connector: "slack", wait: await.Unset(time.Second)}); err != nil {
 		t.Fatal(err)
 	}
-	if strings.ContainsRune(out.String(), '\x1b') || !strings.Contains(out.String(), "  not ready: open the link\n") {
+	if strings.ContainsRune(out.String(), '\x1b') || !strings.Contains(out.String(), "  ! not ready: open the link\n") {
 		t.Errorf("output %q", &out)
 	}
 	if opened || strings.Contains(prompts.String(), "Open the install link") {

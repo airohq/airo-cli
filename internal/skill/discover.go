@@ -317,7 +317,7 @@ func (r Resolver) skillDirs(ctx context.Context, owner, repo, commit, dir string
 	defer resp.Body.Close()
 	switch {
 	case resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests:
-		return nil, false, fmt.Errorf("GitHub limits how often airo may list a repository's files without signing in: try again later, or give the skill's directory, such as https://github.com/%s/%s/tree/main/PATH", owner, repo)
+		return nil, false, fmt.Errorf("GitHub limits how often airo may list a repository's files without signing in: try again later, or give the skill's directory, such as `https://github.com/%s/%s/tree/main/PATH`", owner, repo)
 	case resp.StatusCode != http.StatusOK:
 		return nil, false, fmt.Errorf("list the files of github.com/%s/%s: %s", owner, repo, resp.Status)
 	}

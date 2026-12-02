@@ -205,7 +205,7 @@ func TestRunAccounts(t *testing.T) {
 
 	// A consultant's first account has two tenants, and no terminal to
 	// choose in.
-	if _, _, err = login(anna, "", "", platform{}); err == nil || !strings.Contains(err.Error(), "--tenant NAME: acme, beta") {
+	if _, _, err = login(anna, "", "", platform{}); err == nil || !strings.Contains(err.Error(), "`--tenant NAME`: acme, beta") {
 		t.Fatalf("login without a choice: %v", err)
 	}
 	out, cfg, err = login(anna, "", "beta", platform{})

@@ -123,7 +123,7 @@ command prints the install link and ends.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			t := tenant()
 			if t == "" {
-				return errors.New("no tenant selected: choose one with --tenant NAME or airo tenant NAME")
+				return errors.New("no tenant selected: choose one with `--tenant NAME` or `airo tenant NAME`")
 			}
 			w := wizard.WithHeader(cmd, "Creating connection in tenant "+ui.Text(t))
 			name := ""
@@ -206,7 +206,7 @@ func create(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizar
 	conn := build(tenant, name, o)
 	if err := c.Create(ctx, conn); err != nil {
 		if apierrors.IsAlreadyExists(err) {
-			return fmt.Errorf("connection %s exists: pick another name, or delete it with airo connection delete %s", name, name)
+			return fmt.Errorf("connection %s exists: pick another name, or delete it with `airo connection delete %s`", name, name)
 		}
 		return needsConnections.ExplainTenant(tenant, "connections", fmt.Errorf("create connection %s: %w", name, err))
 	}
@@ -312,7 +312,7 @@ func textAt(obj *unstructured.Unstructured, path ...string) string {
 // events go.
 func printStatus(out io.Writer, s status) {
 	if s.ready {
-		fmt.Fprintln(out, "  ready")
+		fmt.Fprintln(out, "  "+ui.NewStyles(out).Succeeded("ready"))
 		if s.account != "" {
 			fmt.Fprintf(out, "  account:   %s\n", s.account)
 		}
@@ -334,7 +334,7 @@ func waitStatus(ctx context.Context, c client.Client, conn *unstructured.Unstruc
 		return s.seen
 	})
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-		return s, fmt.Errorf("connection %s has no status after %s: the connection operator has not answered; are connections turned on in the tenant? It stays: check it with airo connection get %[1]s", conn.GetName(), statusTimeout)
+		return s, fmt.Errorf("connection %s has no status after %s: the connection operator has not answered; are connections turned on in the tenant? It stays: check it with `airo connection get %[1]s`", conn.GetName(), statusTimeout)
 	}
 	return s, err
 }

@@ -208,7 +208,7 @@ func TestSkillCommandsTakeNoDefaultAgent(t *testing.T) {
 
 	// Without anybody to ask, even the only agent, marked as default, is
 	// not taken.
-	if _, err := pickToChange(ctx, c, "team", "", nil); err == nil || !strings.Contains(err.Error(), "--agent: project team has only") {
+	if _, err := pickToChange(ctx, c, "team", "", nil); err == nil || !strings.Contains(err.Error(), "`--agent`: project team has only") {
 		t.Errorf("pick = %v, want an error that names the agents", err)
 	}
 	var asked []string
@@ -296,7 +296,7 @@ func TestPinForAddChoosesSkillsAsNpxSkills(t *testing.T) {
 		want   string
 	}{
 		// Without a terminal to ask on, a source of several skills names them.
-		{"org/repo", addOptions{}, "choose one with --skill NAME, or add them all with --all: docx, frontend-design, pdf"},
+		{"org/repo", addOptions{}, "choose one with `--skill NAME`, or add them all with `--all`: docx, frontend-design, pdf"},
 		{"org/repo", addOptions{skills: []string{"pdf", "nope"}}, "has no skill named nope"},
 		{"org/repo", addOptions{all: true, rename: "papers"}, "names one skill"},
 		{"org/repo", addOptions{skills: []string{"pdf"}, rename: "Bad_Name"}, "cannot name a skill"},

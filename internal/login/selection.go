@@ -45,7 +45,7 @@ func storedTenant(c *clientcmdapi.Context) (string, error) {
 func tenantContext(cfg *clientcmdapi.Config, base, tenant string) (string, bool, error) {
 	source := cfg.Contexts[base]
 	if source == nil {
-		return "", false, fmt.Errorf("select an account with airo login")
+		return "", false, fmt.Errorf("select an account with `airo login`")
 	}
 	return contextFor(cfg, source, tenant)
 }
@@ -143,7 +143,7 @@ func requireProject(ctx context.Context, c dynamic.Interface, tenant, project st
 		return err
 	}
 	if !ok {
-		return fmt.Errorf("project %q is unavailable in tenant %s: choose one with airo project list --tenant %s", project, tenant, tenant)
+		return fmt.Errorf("project %q is unavailable in tenant %s: choose one with `airo project list --tenant %s`", project, tenant, tenant)
 	}
 	return nil
 }
@@ -295,7 +295,7 @@ func selectAccount(cfg *clientcmdapi.Config, flags *genericclioptions.ConfigFlag
 func tenantAccessError(cfg *clientcmdapi.Config, account, tenant string, err error) error {
 	if apierrors.IsForbidden(err) || apierrors.IsNotFound(err) {
 		if other := otherAccountWith(cfg, account, tenant); other != "" {
-			return fmt.Errorf("tenant %s is in your account %s, not %s: add --account %s", tenant, other, account, other)
+			return fmt.Errorf("tenant %s is in your account %s, not %s: add `--account %s`", tenant, other, account, other)
 		}
 	}
 	return err
@@ -316,10 +316,10 @@ func (s *Selection) CheckProject(ctx context.Context, flags *genericclioptions.C
 		if c := cfg.Contexts[selectedContext(&cfg, flags)]; c != nil && c.Namespace != "" {
 			return nil
 		}
-		return errors.New("no tenant selected: choose one with --tenant NAME or airo tenant NAME")
+		return errors.New("no tenant selected: choose one with `--tenant NAME` or `airo tenant NAME`")
 	}
 	if s.project == "" {
-		return fmt.Errorf("tenant %s has no project selected: choose one with airo project", s.Tenant)
+		return fmt.Errorf("tenant %s has no project selected: choose one with `airo project`", s.Tenant)
 	}
 	c, err := selectionClient(flags)
 	if err != nil {

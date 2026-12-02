@@ -152,10 +152,10 @@ list shows whether each is ready, and airo trigger describe NAME why not.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			t := tenant()
 			if t == "" {
-				return errors.New("no tenant selected: choose one with --tenant NAME or airo tenant NAME")
+				return errors.New("no tenant selected: choose one with `--tenant NAME` or `airo tenant NAME`")
 			}
 			if o.message != "" && o.filter == "" {
-				return errors.New("--message goes with --filter: the presets of --on have their own messages")
+				return errors.New("`--message` goes with `--filter`: the presets of `--on` have their own messages")
 			}
 			ns, _, err := flags.ToRawKubeConfigLoader().Namespace()
 			if err != nil {
@@ -163,7 +163,7 @@ list shows whether each is ready, and airo trigger describe NAME why not.`,
 			}
 			w := wizard.New(cmd, "trigger", ns)
 			if w == nil && len(o.on) == 0 && o.filter == "" {
-				return errors.New("choose the events with --on PRESET, such as --on mention for Slack, or --filter CEL: airo connector describe NAME lists a connector's presets")
+				return errors.New("choose the events with `--on PRESET`, such as `--on mention` for Slack, or `--filter CEL`: `airo connector describe NAME` lists a connector's presets")
 			}
 			name := ""
 			if len(args) == 1 {
@@ -255,7 +255,7 @@ func create(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizar
 		if err := c.Create(ctx, t); err != nil {
 			cleanup(c, created)
 			if apierrors.IsAlreadyExists(err) {
-				return fmt.Errorf("trigger %s/%s exists: pick another name, or delete it with airo trigger delete %s", ns, t.GetName(), t.GetName())
+				return fmt.Errorf("trigger %s/%s exists: pick another name, or delete it with `airo trigger delete %s`", ns, t.GetName(), t.GetName())
 			}
 			return needsTriggers.Explain(ns, "triggers", fmt.Errorf("create trigger %s/%s: %w", ns, t.GetName(), err))
 		}
@@ -287,14 +287,14 @@ func chooseEvents(w *wizard.Wizard, conn connection.Info, offered []connection.P
 		for _, on := range o.on {
 			i := slices.IndexFunc(offered, func(p connection.Preset) bool { return p.Name == on })
 			if i < 0 {
-				return nil, fmt.Errorf("--on %s: connector %s of connection %s offers %s, or use --filter", on, conn.Connector, conn.Name, offers(offered))
+				return nil, fmt.Errorf("`--on %s`: connector %s of connection %s offers %s, or use `--filter`", on, conn.Connector, conn.Name, offers(offered))
 			}
 			kinds = append(kinds, offered[i])
 		}
 		return kinds, nil
 	}
 	if w == nil {
-		return nil, fmt.Errorf("choose the events with --on: connector %s of connection %s offers %s, or use --filter", conn.Connector, conn.Name, offers(offered))
+		return nil, fmt.Errorf("choose the events with `--on`: connector %s of connection %s offers %s, or use `--filter`", conn.Connector, conn.Name, offers(offered))
 	}
 	if len(offered) == 0 {
 		filter, err := w.Required("Filter, a CEL expression on event")
@@ -338,7 +338,7 @@ func offers(ps []connection.Preset) string {
 func chooseReply(w *wizard.Wizard, conn connection.Info, mode string) (string, error) {
 	if mode != "" {
 		if mode != replyNone && len(conn.ReplyModes) > 0 && !slices.Contains(conn.ReplyModes, mode) {
-			return "", fmt.Errorf("--reply %s: connection %s replies to %s, or none", mode, conn.Name, strings.Join(conn.ReplyModes, ", "))
+			return "", fmt.Errorf("`--reply %s`: connection %s replies to %s, or none", mode, conn.Name, strings.Join(conn.ReplyModes, ", "))
 		}
 		return mode, nil
 	}

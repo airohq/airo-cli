@@ -89,7 +89,7 @@ func TestPick(t *testing.T) {
 		t.Errorf("asked: %q, %v", got, err)
 	}
 	_, err := pick(ctx, c, "team", "", nil)
-	if err == nil || !strings.Contains(err.Error(), "--agent: coder, reviewer") {
+	if err == nil || !strings.Contains(err.Error(), "`--agent`: coder, reviewer") {
 		t.Errorf("nobody to ask: %v, want the names and the flag", err)
 	}
 
@@ -527,7 +527,7 @@ func TestTurnFails(t *testing.T) {
 		"unauthenticated call": {plain(rpcError(-31401, "no")), "airo login"},
 		"unauthorized call":    {plain(rpcError(-31403, "no")), "no access to this tenant's agents"},
 		"another version":      {plain(rpcError(-32009, "served 1.1")), "update airo"},
-		"401":                  {status(401), "sign in again with airo login"},
+		"401":                  {status(401), "sign in again with `airo login`"},
 		"403":                  {status(403), "no access to this tenant's agents"},
 		"404":                  {status(404), "/agents/team/reviewer"},
 		"500":                  {status(500), "500 Internal Server Error: Internal Server Error"},

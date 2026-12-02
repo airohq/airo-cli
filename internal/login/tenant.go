@@ -225,11 +225,11 @@ func showTenant(ctx context.Context, out io.Writer, flags *genericclioptions.Con
 		names := tenantsOf(user.Groups)
 		switch len(names) {
 		case 0:
-			return fmt.Errorf("%s has no tenant membership: use 'airo tenant list' to see accessible tenants, then 'airo tenant view NAME'", user.Username)
+			return fmt.Errorf("%s has no tenant membership: use `airo tenant list` to see accessible tenants, then `airo tenant view NAME`", user.Username)
 		case 1:
 			name = names[0]
 		default:
-			return fmt.Errorf("you belong to several tenants (%s): name one, as in airo tenant view NAME", strings.Join(names, ", "))
+			return fmt.Errorf("you belong to several tenants (%s): name one, as in `airo tenant view NAME`", strings.Join(names, ", "))
 		}
 	}
 	client, err := dynamic.NewForConfig(cfg)

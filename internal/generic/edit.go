@@ -63,7 +63,7 @@ func editRunner(cmd *cobra.Command, flags *genericclioptions.ConfigFlags) func(s
 				switch f.Name {
 				case "output", "validate", "output-patch", "windows-line-endings", "field-manager":
 				default:
-					flagErr = fmt.Errorf("--%s is not supported by edit NAME", f.Name)
+					flagErr = fmt.Errorf("`--%s` is not supported by edit NAME", f.Name)
 				}
 			}
 		})
@@ -77,7 +77,7 @@ func editRunner(cmd *cobra.Command, flags *genericclioptions.ConfigFlags) func(s
 		switch output {
 		case "", "yaml", "json":
 		default:
-			return fmt.Errorf("edit takes -o yaml or -o json, not %q", output)
+			return fmt.Errorf("edit takes `-o yaml` or `-o json`, not %q", output)
 		}
 		o.PrintFlags.OutputFormat = &output
 		o.IOStreams = genericiooptions.IOStreams{In: cmd.InOrStdin(), Out: cmd.OutOrStdout(), ErrOut: cmd.ErrOrStderr()}

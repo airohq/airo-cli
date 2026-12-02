@@ -39,7 +39,7 @@ func AddFlags(cmd *cobra.Command) *Options {
 	cmd.PreRunE = chain(cmd.PreRunE, func(cmd *cobra.Command, _ []string) error {
 		o.set = cmd.Flags().Changed("wait")
 		if o.timeout <= 0 {
-			return errors.New("--timeout must be more than 0")
+			return errors.New("`--timeout` must be more than 0")
 		}
 		return nil
 	})
@@ -130,8 +130,8 @@ func (k Kind) stateOf(ctx context.Context, c client.Client, obj *unstructured.Un
 // Wait waits until each of objs is ready, if the command waits. w is the
 // command's wizard, or nil in a script. A wizard shows the wait as a
 // spinner, and ends it early without an error at a blocked state, at the
-// timeout or at Ctrl-C, with "  not ready: WHY" on out. A script's wait
-// fails instead. Either prints "  ready" when every resource is, and fails
+// timeout or at Ctrl-C, with "  ! not ready: WHY" on out. A script's wait
+// fails instead. Either prints "  ✓ ready" when every resource is, and fails
 // for a refused one. The resources stay whatever happens: the cluster's
 // state is behind, not the resource.
 func (o *Options) Wait(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizard, k Kind, objs ...*unstructured.Unstructured) error {
@@ -169,16 +169,18 @@ func (o *Options) Wait(ctx context.Context, out io.Writer, c client.Client, w *w
 		err = poll(waiting, func(string) {})
 	}
 	name := k.Noun + " " + nameOf(at)
-	stays := fmt.Sprintf("It stays: see why with airo %s describe %s", k.Noun, at.GetName())
+	describe := fmt.Sprintf("airo %s describe %s", k.Noun, at.GetName())
+	stays := "It stays: see why with " + ui.Code(describe)
+	styles := ui.NewStyles(out)
 	notReady := func() error {
-		fmt.Fprintf(out, "  not ready: %s\n", last.Why)
-		w.Note(fmt.Sprintf("It works once it is ready. See why with airo %s describe %s", k.Noun, at.GetName()))
+		fmt.Fprintln(out, "  "+styles.NeedsAttention("not ready: "+last.Why))
+		w.Next("It works once it is ready. See why with:", describe)
 		return nil
 	}
 	timedOut := waiting.Err() != nil && ctx.Err() == nil
 	switch {
 	case err == nil && last.Ready:
-		fmt.Fprintln(out, "  ready")
+		fmt.Fprintln(out, "  "+styles.Succeeded("ready"))
 		return nil
 	case err == nil && last.Refused:
 		return fmt.Errorf("%s cannot become ready: %s. %s", name, last.Why, stays)
