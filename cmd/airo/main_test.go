@@ -142,8 +142,6 @@ func TestNamesComplete(t *testing.T) {
 	walk(newRoot())
 }
 
-// Every command that creates or changes resources takes --dry-run and -o
-// (DESIGN.md#arguments-and-flags). edit has none, as kubectl's has none.
 // A command that creates or changes a resource with a Ready condition
 // waits for it with --wait and --timeout (DESIGN.md#flags). airo tunnel
 // create always waits, for the URLs it prints, and skill commands always
@@ -171,6 +169,8 @@ func TestCreatesHaveAWait(t *testing.T) {
 	walk(newRoot())
 }
 
+// Every command that creates or changes resources takes --dry-run and -o
+// (DESIGN.md#arguments-and-flags). edit has none, as kubectl's has none.
 func TestWritesHaveADryRun(t *testing.T) {
 	writes := map[string]bool{
 		"airo agent create": true, "airo agent update": true, "airo agent serve": true,
