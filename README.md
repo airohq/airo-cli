@@ -1385,10 +1385,12 @@ connector describe slack` lists them. Slack's are:
 
 **airo takes no events you did not choose.** A script gives `--on` or
 `--filter`, and the wizard asks for each preset with no as the default.
-`all` takes every event, so it overlaps the others: with `mention` it
-sends each mention twice. Declining every preset in the wizard asks for a
-filter of your own. The other fields of a Trigger, such as `limits`, go in
-a file for `airo apply -f`.
+Presets may overlap, as `all` does with the others: the platform delivers
+an event once to each session, however many Triggers take it there.
+Declining every preset in the wizard asks for a filter of your own. The
+other fields of a Trigger, such as `limits.runsPerSessionPerHour` (20 turns
+an hour by default, which also stops two agents that answer each other),
+go in a file for `airo apply -f`.
 
 **The wizard waits until the Triggers are ready, and a script with
 `--wait`.** Without it the command ends when the cluster has them. `airo
