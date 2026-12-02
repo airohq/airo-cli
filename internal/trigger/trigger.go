@@ -303,23 +303,21 @@ func chooseEvents(w *wizard.Wizard, conn connection.Info, offered []connection.P
 		}
 		return chooseEvents(nil, conn, nil, options{filter: filter})
 	}
+	rows := make([]wizard.Option, 0, len(offered))
+	for _, p := range offered {
+		rows = append(rows, wizard.Option{Name: p.Name, Note: p.Description})
+	}
 	for {
-		var kinds []connection.Preset
-		for _, p := range offered {
-			// No default: the person chooses each, as --on does.
-			yes, err := w.Confirm(fmt.Sprintf("Send %s (%s)?", about(p), p.Name), false)
-			if err != nil {
-				return nil, err
-			}
-			if yes {
-				kinds = append(kinds, p)
-			}
+		// Nothing is checked at first: the person chooses each, as --on does.
+		chosen, own, err := w.PickMany("Events to send to the agent", rows, "Write a custom filter")
+		if err != nil {
+			return nil, err
 		}
-		if len(kinds) > 0 {
-			return kinds, nil
+		if !own {
+			return chooseEvents(nil, conn, offered, options{on: chosen})
 		}
 		filter, err := w.Optional("Filter, a CEL expression on event (Enter to choose presets again)")
-		if err != nil {
+		if err != nil && !wizard.Canceled(err) {
 			return nil, err
 		}
 		if filter != "" {

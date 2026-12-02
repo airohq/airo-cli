@@ -1347,10 +1347,7 @@ Creating trigger in project acme-web
 
 ? Choose a connection › acme-slack (slack, Acme)
 ? Choose an agent › assistant (default)
-? Send mentions of the app in channels, by people (mention)? (y/N) › y
-? Send the rest of a thread after a mention, by people (thread)? (y/N) › y
-? Send direct messages to the app, by people (dm)? (y/N) › y
-? Send every event, from people and other bots (all)? (y/N) › n
+? Events to send to the agent › mention, thread, dm
 ? Choose a reply mode › thread (default)
 Each Trigger is named NAME-<preset>, such as assistant-slack-mention.
 ? Name › assistant-slack
@@ -1381,13 +1378,15 @@ connector describe slack` lists them. Slack's are:
 | `mention` | A person's mention of the app in a channel | The thread, which the mention starts |
 | `thread` | A person's message in a thread outside DMs | Joins the thread's session when a mention started one (`session.create: Never`); the agent answers only when the message is meant for it |
 | `dm` | A person's direct message to the app | The DM |
-| `all` | Every event, from people and other bots | The event's conversation |
+| `all` | Every event by people, not by bots | The event's conversation |
 
 **airo takes no events you did not choose.** A script gives `--on` or
-`--filter`, and the wizard asks for each preset with no as the default.
+`--filter`, and the wizard shows a checklist of the presets with nothing
+checked: Space checks, and Enter confirms.
 Presets may overlap, as `all` does with the others: the platform delivers
 an event once to each session, however many Triggers take it there.
-Declining every preset in the wizard asks for a filter of your own. The
+Its last row, **Write a custom filter**, asks for a CEL filter instead of
+presets. The
 other fields of a Trigger, such as `limits.runsPerSessionPerHour` (20 turns
 an hour by default, which also stops two agents that answer each other),
 go in a file for `airo apply -f`.

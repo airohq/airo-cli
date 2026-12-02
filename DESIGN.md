@@ -137,6 +137,11 @@ tunnel 3000` serves a local port. A bare `airo agent` shows its resource command
   Arrow keys move, typing filters, Enter chooses and Esc
   cancels. The selected name stays in the transcript. Plain terminals use
   numbered choices. Redirected commands take explicit arguments and flags.
+- **A choice of several is a checklist**, `picker.Many`, with nothing
+  checked at first. Space checks, Enter confirms, and Enter with nothing
+  checked takes the row under the cursor. An answer of one's own, such as a
+  custom filter, is the last row, and Enter on it asks for it. Plain
+  terminals take the numbers on one line, separated by commas.
 
 ## Arguments and flags
 

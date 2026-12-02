@@ -224,6 +224,32 @@ func (w *Wizard) PickOption(noun string, options []Option) (string, error) {
 	return byLabel[chosen], err
 }
 
+// PickMany lets the person check any number of options, and returns their
+// names. other, if not empty, is a last row for an answer of their own,
+// such as "Write a custom filter"; choosing it returns isOther true.
+func (w *Wizard) PickMany(label string, options []Option, other string) (names []string, isOther bool, err error) {
+	w.begin()
+	input := w.in
+	if !ui.Styled(w.out) {
+		input = w.lines
+	}
+	items := make([]picker.Item, 0, len(options))
+	for _, o := range options {
+		items = append(items, picker.Item{Name: o.Name, Note: o.Note})
+	}
+	chosen, isOther, err := picker.Many(w.ctx, input, w.out, label, items, other)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(chosen) == 0 && !isOther {
+		return nil, false, errCanceled
+	}
+	for _, i := range chosen {
+		names = append(names, options[i].Name)
+	}
+	return names, isOther, nil
+}
+
 func (w *Wizard) ask(label string) (string, error) {
 	w.begin()
 	if !ui.Styled(w.out) {
