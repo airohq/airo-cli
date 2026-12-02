@@ -27,6 +27,7 @@ var version string
 
 func main() {
 	if err := newRootFor(os.Args[1:]).Execute(); err != nil {
+		ui.PrintError(os.Stderr, err)
 		os.Exit(1)
 	}
 }
@@ -56,6 +57,8 @@ supports list, get, describe, edit and delete.`,
   airo chat                      # Chat with the default agent`,
 		Version:      buildVersion(),
 		SilenceUsage: true,
+		// main prints the error, styled as DESIGN.md#errors says.
+		SilenceErrors: true,
 	}
 	var selection login.Selection
 	// kubectl's --namespace and --user keep working under airo's names.

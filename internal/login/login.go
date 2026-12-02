@@ -20,6 +20,7 @@ import (
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/airohq/airo-cli/internal/generic"
+	"github.com/airohq/airo-cli/internal/ui"
 )
 
 const (
@@ -103,11 +104,11 @@ const caDataUsage = "the API server's certificate authority as base64, in place 
 func readCA(file, data string) ([]byte, error) {
 	switch {
 	case data != "" && file != "":
-		return nil, errors.New("pass --certificate-authority or --certificate-authority-data, not both")
+		return nil, errors.New("pass `--certificate-authority` or `--certificate-authority-data`, not both")
 	case data != "":
 		ca, err := base64.StdEncoding.DecodeString(data)
 		if err != nil {
-			return nil, fmt.Errorf("--certificate-authority-data is not base64: %w", err)
+			return nil, fmt.Errorf("`--certificate-authority-data` is not base64: %w", err)
 		}
 		return ca, nil
 	case file != "":
@@ -220,7 +221,7 @@ func writeSelection(out io.Writer, tenant, project string) {
 		tenant = "none"
 	}
 	if project == "" {
-		project = "none (choose with airo project)"
+		project = "none (choose one with `airo project`)"
 	}
-	fmt.Fprintf(out, "Tenant:  %s\nProject: %s\n", tenant, project)
+	fmt.Fprint(out, ui.NewStyles(out).Message(fmt.Sprintf("Tenant:  %s\nProject: %s\n", tenant, project)))
 }

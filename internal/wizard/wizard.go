@@ -109,12 +109,19 @@ func (w *Wizard) Optional(label string) (string, error) {
 // Problem says why an answer did not work, before the question is asked
 // again.
 func (w *Wizard) Problem(err error) {
-	fmt.Fprintln(w.out, err)
+	fmt.Fprintln(w.out, w.palette.Styles().Message(err.Error()))
 }
 
 // Note shows a result of an answer, such as the version it resolved to.
+// It holds no command: Next ends with one.
 func (w *Wizard) Note(text string) {
 	fmt.Fprintln(w.out, w.palette.Styles().Muted.Render(text))
+}
+
+// Next ends the wizard with a command the person may run next, as
+// ui.Next does.
+func (w *Wizard) Next(why, command string) {
+	w.palette.Styles().Next(w.out, why, command)
 }
 
 // SpinUntilReady shows the wait for a resource, as ui.SpinUntilReady

@@ -461,7 +461,14 @@ resource stays either way: the cluster's state is behind, not the resource.
 **A wizard waits by default, with a spinner**, and stops early where waiting
 would not help: when the resource waits for a person, such as a Connection
 for its install, or at the timeout or Ctrl-C. It then says why the resource
-is not ready, and ends without an error. `--wait=false` turns the wait off.
+is not ready, and ends without an error, with the command that shows more.
+`--wait=false` turns the wait off.
+
+```text
+  ! not ready: open the install link
+It works once it is ready. See why with:
+airo connection describe acme-slack
+```
 
 ## Chat
 
@@ -672,7 +679,7 @@ Created agent my-project/reviewer
   harness:  claude (claude)
   model:    sonnet-5.5
   skill:    pdf  https://github.com/anthropics/skills//skills/pdf@e4bb5d960d87126ff3b3a8af1a104b7db67560ba
-  ready
+  ✓ ready
 ```
 
 | Argument or flag | Default | Meaning |
@@ -745,7 +752,7 @@ airo agent update reviewer --prompt-file prompt.md --description "Reviews pull r
 Updated agent my-project/reviewer
   description:  Reviews pull requests
   model:        opus-5.5
-  ready
+  ✓ ready
 ```
 
 | Flag | Changes |
@@ -1277,7 +1284,7 @@ Created connection acme-slack in tenant acme
   connector: slack
   install:   https://connect.example.com/connections/acme-slack/install
 ? Open the install link in your browser? (Y/n) › y
-  ready
+  ✓ ready
   account:   Acme
 ```
 

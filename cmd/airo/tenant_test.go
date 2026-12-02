@@ -45,11 +45,11 @@ func TestTenantView(t *testing.T) {
 		},
 		{
 			name: "no tenant membership", args: []string{"tenant", "view", "--context", "admin"}, token: "admin-token",
-			wantErr: "then 'airo tenant view NAME'",
+			wantErr: "then `airo tenant view NAME`",
 		},
 		{
 			name: "several memberships", args: []string{"tenant", "view", "--context", "multi"}, token: "multi-token",
-			groups: []string{"customer:acme", "customer:other"}, wantErr: "several tenants (acme, other): name one, as in airo tenant view NAME",
+			groups: []string{"customer:acme", "customer:other"}, wantErr: "several tenants (acme, other): name one, as in `airo tenant view NAME`",
 		},
 		{
 			name: "tenant read denied", args: []string{"tenant", "view", "other"}, token: "customer-token", owner: "other",

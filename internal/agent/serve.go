@@ -39,7 +39,7 @@ func newServeCommand(flags *genericclioptions.ConfigFlags) *cobra.Command {
 		Args: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().Changed("name") {
 				if name == "" {
-					return errors.New("--name needs a temporary Agent name")
+					return errors.New("`--name` needs a temporary Agent name")
 				}
 				if problems := validation.IsDNS1123Label(name); len(problems) != 0 {
 					return fmt.Errorf("a temporary Agent shares its Tunnel name, which must be a DNS label: %s", strings.Join(problems, ", "))

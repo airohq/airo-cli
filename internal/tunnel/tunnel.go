@@ -309,8 +309,8 @@ func ensure(ctx context.Context, c client.Client, ns, name string, want spec) (*
 	isPublic, _, _ := unstructured.NestedBool(t.Object, "spec", "public")
 	isNoAuth := str(t, "spec", "callerAuth") == callerAuthNone
 	if (want.public != nil && *want.public != isPublic) || (want.noAuth != nil && *want.noAuth != isNoAuth) {
-		return nil, false, fmt.Errorf("tunnel %s/%s exists with --public=%t and --no-auth=%t: "+
-			"leave the flags out to use it as it is, pick another --name, or delete it with airo tunnel delete %s",
+		return nil, false, fmt.Errorf("tunnel %s/%s exists with `--public=%t` and `--no-auth=%t`: "+
+			"leave the flags out to use it as it is, pick another `--name`, or delete it with `airo tunnel delete %s`",
 			ns, name, isPublic, isNoAuth, name)
 	}
 	return t, false, nil

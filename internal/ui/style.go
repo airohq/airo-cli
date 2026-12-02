@@ -32,6 +32,11 @@ func NewPalette(out io.Writer) Palette {
 type Styles struct {
 	Default, Muted, Accent, Success, Warning, Error lipgloss.Style
 	AgentName, HarnessName, ModelName               lipgloss.Style
+	// Command is what the person types, marked in a sentence (Code).
+	Command lipgloss.Style
+	// styled says the stream is a terminal that takes style, so a marked
+	// command loses its backticks.
+	styled bool
 }
 
 func NewStyles(out io.Writer) Styles {
@@ -43,6 +48,8 @@ func (p Palette) Styles() Styles {
 		return Styles{}
 	}
 	s := Styles{
+		styled:      true,
+		Command:     lipgloss.NewStyle().Bold(true),
 		Accent:      lipgloss.NewStyle().Bold(true),
 		Warning:     lipgloss.NewStyle().Bold(true),
 		AgentName:   lipgloss.NewStyle().Bold(true),

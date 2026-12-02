@@ -15,6 +15,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
+
+	"github.com/airohq/airo-cli/internal/ui"
 )
 
 // Run through the CLI so the tests cover flag parsing, client-go's cached
@@ -160,6 +162,9 @@ func TestTenantProjectsAcrossInvocations(t *testing.T) {
 			root.SetErr(&out)
 			root.SetArgs(append([]string{"--kubeconfig", config, "--cache-dir", cache}, strings.Fields(tt.command)...))
 			err = root.Execute()
+			if err != nil {
+				ui.PrintError(&out, err)
+			}
 			if (err != nil) != tt.fails || !strings.Contains(out.String(), tt.want) {
 				t.Fatalf("%s: output %q, error %v, want %q", tt.command, out.String(), err, tt.want)
 			}
@@ -240,7 +245,7 @@ func TestNoTenantNeedsOneForProjectCommands(t *testing.T) {
 		args       []string
 		want, fail string
 	}{
-		{args: []string{"agent", "list", "--context", "admin"}, fail: "no tenant selected: choose one with --tenant NAME or airo tenant NAME"},
+		{args: []string{"agent", "list", "--context", "admin"}, fail: "no tenant selected: choose one with `--tenant NAME` or `airo tenant NAME`"},
 		{args: []string{"agent", "list", "--context", "admin", "--project", "acme-web", "-o", "name"}, want: "helper"},
 		{args: []string{"namespaces", "list", "--context", "admin", "-o", "name"}, want: "acme-web"},
 	} {

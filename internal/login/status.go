@@ -115,7 +115,7 @@ func identityLoader(flags *genericclioptions.ConfigFlags) (clientcmd.ClientConfi
 		return nil, err
 	}
 	if raw.CurrentContext == "" && *flags.Context == "" && *flags.APIServer == "" {
-		return nil, errors.New("no account selected: sign in with airo login")
+		return nil, errors.New("no account selected: sign in with `airo login`")
 	}
 	return loader, nil
 }

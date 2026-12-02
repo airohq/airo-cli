@@ -40,7 +40,7 @@ type tokens struct {
 const expirySkew = time.Minute
 
 // errSignInNeeded is token's error when only a new sign-in would give one.
-var errSignInNeeded = errors.New("the sign-in has expired: sign in again with airo login")
+var errSignInNeeded = errors.New("the sign-in has expired: sign in again with `airo login`")
 
 // token returns an ID token and its expiry: the cached one, a refreshed one,
 // or a new one after the person signs in. Without a prompt there is no

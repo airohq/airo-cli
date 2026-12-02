@@ -211,7 +211,7 @@ func TestCreateProject(t *testing.T) {
 	if created != "airo-web" || looks != 2 {
 		t.Errorf("created %q after %d looks, want airo-web and 2", created, looks)
 	}
-	if want := "Created project airo-web\n  work in it: airo project airo-web\n"; out.String() != want {
+	if want := "Created project airo-web\nWork in it with:\nairo project airo-web\n"; out.String() != want {
 		t.Errorf("the output is %q, want %q", out.String(), want)
 	}
 
@@ -220,7 +220,7 @@ func TestCreateProject(t *testing.T) {
 	if err := createProject(context.Background(), &out, "airo-web", create, projectsOf("airo-default"), 0, "airo project airo-web"); err != nil {
 		t.Fatal(err)
 	}
-	if want := "Created project airo-web\n  the platform does not list it yet: in a moment, work in it with airo project airo-web\n"; out.String() != want {
+	if want := "Created project airo-web\nThe platform does not list it yet. In a moment, work in it with:\nairo project airo-web\n"; out.String() != want {
 		t.Errorf("the output is %q, want %q", out.String(), want)
 	}
 
@@ -312,7 +312,7 @@ func TestSwitchAfterProjectDeletion(t *testing.T) {
 			if err := switchAfterProjectDeletion(ctx, &out, access, "", "airo-default", storeFor, list, fallback); err != nil {
 				t.Fatal(err)
 			}
-			if want := "  your commands still work in it: choose another with airo project\n"; out.String() != want {
+			if want := "Your commands still work in it. Choose another with:\nairo project\n"; out.String() != want {
 				t.Errorf("the output is %q, want %q", out.String(), want)
 			}
 			if got := projectOf(t, access, "airo"); got != "airo-default" {

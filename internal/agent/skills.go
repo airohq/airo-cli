@@ -137,14 +137,14 @@ func pinForAdd(ctx context.Context, s skill.Skill, o addOptions, ask func([]stri
 		p, err := pinChosen(ctx, s, ask)
 		var choice *skill.Choice
 		if errors.As(err, &choice) {
-			return nil, fmt.Errorf("%s holds %d skills: choose one with --skill NAME, or add them all with --all: %s", choice.Source, len(choice.Names), strings.Join(choice.Names, ", "))
+			return nil, fmt.Errorf("%s holds %d skills: choose one with `--skill NAME`, or add them all with `--all`: %s", choice.Source, len(choice.Names), strings.Join(choice.Names, ", "))
 		}
 		if err != nil {
 			return nil, err
 		}
 		pinned = append(pinned, p)
 	case s.Name != "":
-		return nil, errors.New("a name given with NAME=SOURCE or --rename names one skill: add the others one by one")
+		return nil, errors.New("a name given with `NAME=SOURCE` or `--rename` names one skill: add the others one by one")
 	default:
 		// One listing finds them all, since GitHub limits how often airo
 		// may list a repository.
@@ -292,7 +292,7 @@ func setVersions(a *unstructured.Unstructured, v map[string]string) error {
 // skills are not its own.
 func inlineSkills(a *unstructured.Unstructured) ([]any, error) {
 	if ref, _, _ := unstructured.NestedString(a.Object, "spec", "template", "ref", "name"); ref != "" {
-		return nil, fmt.Errorf("agent %s takes its skills from the AgentTemplate %s: change the template with airo apply -f", a.GetName(), ref)
+		return nil, fmt.Errorf("agent %s takes its skills from the AgentTemplate %s: change the template with `airo apply -f`", a.GetName(), ref)
 	}
 	if _, found, _ := unstructured.NestedMap(a.Object, "spec", "template", "inline"); !found {
 		return nil, fmt.Errorf("agent %s has no spec.template.inline: this airo may not match the cluster, update it", a.GetName())
@@ -375,7 +375,7 @@ func listSkills(ctx context.Context, out, errOut io.Writer, c client.Client, ns,
 		return err
 	}
 	if len(entries) == 0 {
-		fmt.Fprintf(errOut, "Agent %s has no skills. Add one with airo agent skill add SOURCE --agent %s\n", agent, agent)
+		ui.Next(errOut, fmt.Sprintf("Agent %s has no skills. Add one with:", agent), "airo agent skill add SOURCE --agent "+agent)
 		return nil
 	}
 	v := versions(a)
@@ -465,7 +465,7 @@ func addPinned(ctx context.Context, out io.Writer, c client.Client, ns, agent st
 		for _, p := range pinned {
 			for _, entry := range entries {
 				if entryName(entry) == p.Name {
-					return nil, fmt.Errorf("agent %s has a skill named %s: upgrade it with airo agent skill upgrade %s --agent %s, or name the new one with NAME=SOURCE", agent, p.Name, p.Name, agent)
+					return nil, fmt.Errorf("agent %s has a skill named %s: upgrade it with `airo agent skill upgrade %s --agent %s`, or name the new one with `NAME=SOURCE`", agent, p.Name, p.Name, agent)
 				}
 			}
 			v[p.Name] = p.Version
@@ -555,7 +555,7 @@ func searchRegistry(ctx context.Context, out, errOut io.Writer, query string, o 
 	if others > 0 {
 		fmt.Fprintf(errOut, "Left out %d skills that %s found on websites, which airo cannot add yet.\n", others, searchIn.Name())
 	}
-	fmt.Fprintln(errOut, "Add one with airo agent skill add SOURCE --agent NAME")
+	ui.Next(errOut, "Add one with:", "airo agent skill add SOURCE --agent NAME")
 	return nil
 }
 
@@ -632,7 +632,7 @@ func upgradeSkill(ctx context.Context, out io.Writer, c client.Client, ns, agent
 	entry, _ := entries[i].(map[string]any)
 	old, ok := pinnedOf(entry)
 	if !ok {
-		return fmt.Errorf("skill %s comes from a source airo does not read: change it with airo apply -f", name)
+		return fmt.Errorf("skill %s comes from a source airo does not read: change it with `airo apply -f`", name)
 	}
 	s := old.Skill
 	s.Version = versions(a)[name]
@@ -737,7 +737,7 @@ func pickToChange(ctx context.Context, c client.Client, ns, name string, ask fun
 	if ask != nil {
 		return ask(names)
 	}
-	return "", fmt.Errorf("name the agent to change with --agent: project %s has %s", ns, strings.Join(names, ", "))
+	return "", fmt.Errorf("name the agent to change with `--agent`: project %s has %s", ns, strings.Join(names, ", "))
 }
 
 // agentNames returns the names of the project's Agents, sorted, or an error
@@ -752,7 +752,7 @@ func agentNames(ctx context.Context, c client.Client, ns string) ([]string, erro
 		names = append(names, items[i].GetName())
 	}
 	if len(names) == 0 {
-		return nil, fmt.Errorf("project %s has no agent: make one with airo agent create", ns)
+		return nil, fmt.Errorf("project %s has no agent: make one with `airo agent create`", ns)
 	}
 	sort.Strings(names)
 	return names, nil
@@ -784,7 +784,7 @@ func target(ctx context.Context, cmd *cobra.Command, flags *genericclioptions.Co
 		ask = func(names []string) (string, error) {
 			name, err := picker.One(ctx, cmd.InOrStdin(), errOut, "agent", names, -1)
 			if err == nil && name == "" {
-				err = errors.New("no agent chosen: name one with --agent")
+				err = errors.New("no agent chosen: name one with `--agent`")
 			}
 			return name, err
 		}
@@ -877,7 +877,7 @@ without --agent, airo asks on a terminal and fails elsewhere.`,
 			if len(args) == 0 {
 				return cmd.Help()
 			}
-			return fmt.Errorf("unknown skill verb %q: see airo agent skill --help for verbs", args[0])
+			return fmt.Errorf("unknown skill verb %q: see `airo agent skill --help` for verbs", args[0])
 		},
 	}
 
@@ -948,7 +948,7 @@ agent unless --agent names it.`,
 				ask = func(names []string) (string, error) {
 					name, err := picker.One(ctx, cmd.InOrStdin(), cmd.ErrOrStderr(), "skill", names, -1)
 					if err == nil && name == "" {
-						err = errors.New("no skill chosen: name one with --skill")
+						err = errors.New("no skill chosen: name one with `--skill`")
 					}
 					return name, err
 				}
@@ -1033,9 +1033,9 @@ It takes the sources of add.`,
 			query := strings.Join(args, " ")
 			switch {
 			case source != "" && so.Owner != "":
-				return errors.New("give --owner or --source, not both")
+				return errors.New("give `--owner` or `--source`, not both")
 			case source == "" && query == "":
-				return errors.New("give the words to search for, or --source to list the skills of a repository")
+				return errors.New("give the words to search for, or `--source` to list the skills of a repository")
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()

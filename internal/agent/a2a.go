@@ -526,7 +526,7 @@ func readSSE(r io.Reader, each func(data []byte) (bool, error)) error {
 }
 
 var (
-	errSignIn   = errors.New("the agents' API did not accept your sign-in: sign in again with airo login")
+	errSignIn   = errors.New("the agents' API did not accept your sign-in: sign in again with `airo login`")
 	errNoAccess = errors.New("you have no access to this tenant's agents: ask a platform admin")
 	// ErrNotFound is the error for a session or a turn the agent does not
 	// have for the person.

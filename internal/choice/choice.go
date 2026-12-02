@@ -107,5 +107,5 @@ func Choose(items []unstructured.Unstructured, k Kind, where, name string, pick 
 	if def != nil {
 		return def, nil
 	}
-	return nil, fmt.Errorf("%s has %d %s and no default, name one with %s: %s", where, len(names), k.Plural, k.Flag, strings.Join(names, ", "))
+	return nil, fmt.Errorf("%s has %d %s and no default, name one with `%s`: %s", where, len(names), k.Plural, k.Flag, strings.Join(names, ", "))
 }

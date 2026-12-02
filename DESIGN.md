@@ -335,7 +335,10 @@ without colour, symbols that move, or escape codes.
 
 **Style never changes the words, and never carries meaning alone.** A colour
 comes with a word or a symbol that says the same, so the output reads the
-same in a pipe, in a log and to someone who does not see the colour.
+same in a pipe, in a log and to someone who does not see the colour. The
+backticks that mark a command ([Commands, results and
+errors](#commands-results-and-errors)) are a mark, not words: a terminal
+shows the Command role in their place, as Markdown does for inline code.
 
 **A command is interactive only when both its input and its output are
 terminals.** Everything a person can choose in a picker or a prompt is also
@@ -364,8 +367,9 @@ readable text, spacing and weight. Use warm, muted amber for UI warnings.
 
 | Role | Tone | Used for |
 | --- | --- | --- |
-| Default | The terminal's own foreground and background | Answer prose, prompts, commands and other ordinary text |
-| Muted | A readable secondary neutral | Supporting IDs, hints, keys, timestamps and the agent's `•` marker |
+| Default | The terminal's own foreground and background | Answer prose, prompts, a command on its own line and other ordinary text |
+| Command | Bold, in the terminal's foreground | A command, flag or value the person types, marked inside a sentence |
+| Muted | A readable secondary neutral | Supporting IDs, the words that lead to a command, keys, timestamps and the agent's `•` marker |
 | Accent | The existing prompt accent | The prompt's `›` marker, a focused control or the selected item's label |
 | AgentName, HarnessName, ModelName | Lavender, soft green and warm yellow, respectively | The three bold values in the chat status line |
 | Success | The terminal's green | A completed outcome, with `✓` or a word such as `Done` |
@@ -589,6 +593,60 @@ works at 80 columns.
 **One library family draws everything**: Charm's Bubble Tea, Bubbles, Lip
 Gloss and Glamour. No second one for pickers, prompts or colour.
 
+### Commands, results and errors
+
+A command that `airo` tells the person to run must not read as one more
+phrase of the sentence around it. `internal/ui` holds the helpers below, so
+a command writes neither the marks nor their style itself.
+
+**A command the person runs next stands on its own line.** When output ends
+with something to do, such as seeing why a resource is not ready, switching
+tenants or resuming a session, say why in one short line in Muted, ending
+with a colon, and put the command alone on the next line in Default. That
+line has no indentation, label, prompt mark, backticks or trailing
+explanation, so the whole line can be copied. It comes last. A placeholder
+the person fills in is in capitals, such as `NAME`. `ui.Next` writes it.
+
+```text
+Created connection acme-slack in tenant acme
+  connector: slack
+  ! not ready: open the install link
+It works once it is ready. See why with:
+airo connection describe acme-slack
+```
+
+**A command inside a sentence is marked.** An error, or a line that cannot
+end in a command, wraps what the person types in backticks: a command, a
+flag with its value, or a value such as `NAME=SOURCE`. Plain output keeps
+the backticks, as `cargo` and `rustc` print them. On a terminal the Command
+role takes their place. Resource names and IDs are not marked, unless they
+are part of a command. `ui.Code` marks, and `Styles.Message` renders.
+
+```text
+Error: connection acme-slack exists: pick another name, or delete it with `airo connection delete acme-slack`
+```
+
+**Muted is for the words around a command, never for the command.** A
+Muted line, such as a wizard's note, holds no command.
+
+**A result line has a marker, and the colour comes with it.** `✓` in
+Success for a result that worked, `!` in Warning for one that needs the
+person, `✗` in Error for one that failed. The text after the marker stays
+in Default. The marker is there in plain output too.
+
+```text
+  ✓ ready
+  ! not ready: the Slack app is not installed
+```
+
+**Every command shows an error the same way**: once, on standard error,
+`Error:` in the Error role, then what went wrong, then how to fix it, with
+its commands marked. `ui.PrintError` writes it; a command returns its error
+and lets `airo` print it.
+
+**Help keeps cobra's layout.** Its examples show commands on lines of their
+own, and its prose names commands as words.
+
 ### Closing messages
 
 **The closing message tells the person how to return.** Take the concrete
@@ -613,9 +671,8 @@ Leaving an empty conversation that created no session needs no closing hint.
 
 **Separate the closing message from the answer with a blank line.** Keep
 any status to one short sentence. Then print `Resume this session with:`
-on its own line, followed by the command on the next line. Use the Muted
-role for the introductory line and the default foreground for the command,
-with the same words and spacing in plain output. No border or decorative
+and the command, as [a command the person runs
+next](#commands-results-and-errors) stands. No border or decorative
 separator is needed.
 
 **Give one command that names this session.** Use the full agent name and

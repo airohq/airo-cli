@@ -90,7 +90,7 @@ func switchAccount(out io.Writer, access clientcmd.ConfigAccess, store previousS
 	}
 	names := accounts(cfg)
 	if len(names) == 0 {
-		return errors.New("no account: sign in with airo login")
+		return errors.New("no account: sign in with `airo login`")
 	}
 	current := currentAccount(cfg)
 	if target, err = previousOf("account", target, store); err != nil {
@@ -135,7 +135,7 @@ func listAccounts(out io.Writer, access clientcmd.ConfigAccess) error {
 	}
 	names := accounts(cfg)
 	if len(names) == 0 {
-		return errors.New("no account: sign in with airo login")
+		return errors.New("no account: sign in with `airo login`")
 	}
 	rows := make([]choiceRow, len(names))
 	for i, name := range names {

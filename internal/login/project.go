@@ -71,7 +71,7 @@ func NewProjectCommand(flags *genericclioptions.ConfigFlags, selection *Selectio
 		}
 		err := c.Create(ctx, ns)
 		if selection.Tenant == "" && apierrors.IsForbidden(err) && strings.Contains(err.Error(), tenantLabel) {
-			return fmt.Errorf("%w: choose the owner with --tenant NAME", err)
+			return fmt.Errorf("%w: choose the owner with `--tenant NAME`", err)
 		}
 		return err
 	}
@@ -246,11 +246,11 @@ func createProject(ctx context.Context, out io.Writer, name string, create proje
 	deadline := time.Now().Add(wait)
 	for {
 		if names, err := projectNames(ctx, list); err == nil && slices.Contains(names, name) {
-			fmt.Fprintf(out, "  work in it: %s\n", switchTo)
+			ui.Next(out, "Work in it with:", switchTo)
 			return nil
 		}
 		if time.Now().After(deadline) || ctx.Err() != nil {
-			fmt.Fprintf(out, "  the platform does not list it yet: in a moment, work in it with %s\n", switchTo)
+			ui.Next(out, "The platform does not list it yet. In a moment, work in it with:", switchTo)
 			return nil
 		}
 		select {
@@ -287,10 +287,10 @@ func switchAfterProjectDeletion(ctx context.Context, out io.Writer, access clien
 			if err := edit.save(cfg); err != nil {
 				return err
 			}
-			fmt.Fprintf(out, "  tenant %s has no project selected: choose one with airo project\n", tenant)
+			ui.Next(out, fmt.Sprintf("Tenant %s has no project selected. Choose one with:", tenant), "airo project")
 			return nil
 		}
-		fmt.Fprintln(out, "  your commands still work in it: choose another with airo project")
+		ui.Next(out, "Your commands still work in it. Choose another with:", "airo project")
 		return nil
 	}
 	if _, err := oidcOf(cfg, kctxName); err != nil {
@@ -336,7 +336,7 @@ func switchProject(ctx context.Context, out io.Writer, access clientcmd.ConfigAc
 	}
 	// Only a sign-in is changed: another cluster's context is not airo's.
 	if _, err := oidcOf(cfg, name); err != nil {
-		return fmt.Errorf("%w: sign in with airo login", contextError(name, err))
+		return fmt.Errorf("%w: sign in with `airo login`", contextError(name, err))
 	}
 	created := false
 	if tenant != "" {
@@ -353,7 +353,7 @@ func switchProject(ctx context.Context, out io.Writer, access clientcmd.ConfigAc
 
 	if target == previousArg {
 		if target = store.get(); target == "" {
-			return errors.New("this machine remembers no previous project: name one, or choose with airo project")
+			return errors.New("this machine remembers no previous project: name one, or choose with `airo project`")
 		}
 	}
 	names, err := projectNames(ctx, list)

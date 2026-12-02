@@ -18,6 +18,8 @@ import (
 	cmdutil "k8s.io/kubectl/pkg/cmd/util"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
+
+	"github.com/airohq/airo-cli/internal/ui"
 )
 
 // Options are a command's --dry-run and -o.
@@ -56,10 +58,10 @@ func (o *Options) parse() error {
 	switch o.output {
 	case "", "yaml", "json":
 	default:
-		return fmt.Errorf("-o %s is not supported: use yaml or json", o.output)
+		return fmt.Errorf("`-o %s` is not supported: use yaml or json", o.output)
 	}
 	if o.output != "" && s == cmdutil.DryRunNone {
-		return fmt.Errorf("-o %s shows what a dry run would do: add --dry-run=server, or --dry-run=client to send nothing", o.output)
+		return fmt.Errorf("`-o %s` shows what a dry run would do: add `--dry-run=server`, or `--dry-run=client` to send nothing", o.output)
 	}
 	o.strategy = s
 	return nil
@@ -200,7 +202,7 @@ func (r *recorder) print() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, note := range r.notes {
-		fmt.Fprintln(r.errOut, "Note: "+note)
+		ui.Note(r.errOut, "Note: "+note)
 	}
 	suffix := "(dry run)"
 	if r.server() {

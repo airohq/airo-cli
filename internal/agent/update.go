@@ -92,7 +92,7 @@ airo agent edit NAME.`,
 			}
 			if !ch.none() {
 				if name == "" {
-					return errors.New("name the agent to update: airo agent update NAME")
+					return errors.New("name the agent to update: `airo agent update NAME`")
 				}
 				return update(ctx, cmd.OutOrStdout(), c, ns, name, ch, nil, wait)
 			}
@@ -102,7 +102,7 @@ airo agent edit NAME.`,
 			}
 			w := wizard.WithHeader(cmd, header)
 			if w == nil {
-				return errors.New("give what to change with --prompt, --prompt-file, --description, --harness or --model, or run on a terminal to be asked")
+				return errors.New("give what to change with `--prompt`, `--prompt-file`, `--description`, `--harness` or `--model`, or run on a terminal to be asked")
 			}
 			if name == "" {
 				names, err := agentNames(ctx, c, ns)
@@ -138,7 +138,7 @@ func flagChanges(cmd *cobra.Command, o options) (changes, error) {
 	f := cmd.Flags()
 	if f.Changed("prompt") {
 		if strings.TrimSpace(o.prompt) == "" {
-			return ch, errors.New("--prompt is empty: an agent needs instructions")
+			return ch, errors.New("`--prompt` is empty: an agent needs instructions")
 		}
 		ch.prompt = &o.prompt
 	}
@@ -154,7 +154,7 @@ func flagChanges(cmd *cobra.Command, o options) (changes, error) {
 	}
 	if f.Changed("harness") {
 		if o.harness == "" {
-			return ch, errors.New("--harness is empty: an agent needs a harness")
+			return ch, errors.New("`--harness` is empty: an agent needs a harness")
 		}
 		ch.harness = &o.harness
 	}
@@ -298,7 +298,7 @@ func update(ctx context.Context, out io.Writer, c client.Client, ns, name string
 			return err
 		}
 		if ch.model != nil && *ch.model == "" && runtime(h) != runtimeBYO {
-			return fmt.Errorf("harness %s runs %s, which needs a model: keep one or name another with --model", h.GetName(), runtime(h))
+			return fmt.Errorf("harness %s runs %s, which needs a model: keep one or name another with `--model`", h.GetName(), runtime(h))
 		}
 	}
 	if ch.model != nil && *ch.model != "" {
@@ -317,7 +317,7 @@ func update(ctx context.Context, out io.Writer, c client.Client, ns, name string
 			return err
 		}
 		if _, found, _ := unstructured.NestedMap(a.Object, "spec", "template", "inline"); !found {
-			return fmt.Errorf("agent %s has no spec.template.inline: change it with airo agent edit %s", name, name)
+			return fmt.Errorf("agent %s has no spec.template.inline: change it with `airo agent edit %s`", name, name)
 		}
 		var local bool
 		before, local = settingsOf(a)

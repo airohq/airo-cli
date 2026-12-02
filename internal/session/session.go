@@ -90,7 +90,7 @@ Without --agent, each command asks every agent of the project.`,
 			Args:  args,
 			RunE: func(cmd *cobra.Command, args []string) error {
 				if o.output != "" && o.output != "json" && o.output != "yaml" {
-					return fmt.Errorf("-o %s is not supported: use yaml or json", o.output)
+					return fmt.Errorf("`-o %s` is not supported: use yaml or json", o.output)
 				}
 				api, err := agent.Open(cmd.Context(), flags)
 				if err != nil {
@@ -301,7 +301,7 @@ func find(ctx context.Context, api *agent.API, name, id string, answers bool) (S
 	if failed != nil {
 		return Session{}, fmt.Errorf("found no session %s of yours with %s, and %d of %d agents did not answer: %w", id, where, failures, len(names), failed)
 	}
-	return Session{}, fmt.Errorf("no session %s of yours with %s: see yours with airo session list", id, where)
+	return Session{}, fmt.Errorf("no session %s of yours with %s: see yours with `airo session list`", id, where)
 }
 
 // group makes the sessions of one agent from its turns: a session is the

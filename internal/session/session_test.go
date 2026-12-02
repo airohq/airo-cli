@@ -382,7 +382,7 @@ func TestViewOfASessionNobodyHas(t *testing.T) {
 
 	api, _ = project(t, map[string]func(call) string{"reviewer": reviewer, "coder": coder})
 	err = view(ctx, io.Discard, io.Discard, api, options{}, "s9", now)
-	if err == nil || !strings.Contains(err.Error(), "no session s9 of yours with project team: see yours with airo session list") {
+	if err == nil || !strings.Contains(err.Error(), "no session s9 of yours with project team: see yours with `airo session list`") {
 		t.Errorf("unknown session: %v", err)
 	}
 	invalid := func(call) string { return rpcError(-32600, "Session identifier is invalid") }
