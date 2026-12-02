@@ -89,6 +89,18 @@ func (w *Wizard) Required(label string) (string, error) {
 	}
 }
 
+// Suggested is Required with an answer filled in, to keep with Enter or to
+// change, such as a name made from earlier answers.
+func (w *Wizard) Suggested(label, suggestion string) (string, error) {
+	for {
+		answer, err := w.Edit(label, suggestion)
+		if err != nil || answer != "" {
+			return answer, err
+		}
+		fmt.Fprintln(w.out, "Enter a value.")
+	}
+}
+
 // Optional asks a question that an empty answer skips.
 func (w *Wizard) Optional(label string) (string, error) {
 	return w.ask(label + " (Enter to skip)")
@@ -103,6 +115,12 @@ func (w *Wizard) Problem(err error) {
 // Note shows a result of an answer, such as the version it resolved to.
 func (w *Wizard) Note(text string) {
 	fmt.Fprintln(w.out, w.palette.Styles().Muted.Render(text))
+}
+
+// SpinUntilReady shows the wait for a resource, as ui.SpinUntilReady
+// does, on the wizard's terminal.
+func (w *Wizard) SpinUntilReady(ctx context.Context, subject string, wait func(context.Context, func(string)) error) error {
+	return ui.SpinUntilReady(ctx, w.in, w.out, subject, wait)
 }
 
 func (w *Wizard) Confirm(label string, def bool) (bool, error) {
@@ -178,6 +196,32 @@ func (w *Wizard) PickLinked(label string, names, pages []string) (string, error)
 		return "", errCanceled
 	}
 	return name, err
+}
+
+// Option is a choice with a short note on what it is, which the picker
+// shows beside the name.
+type Option struct {
+	Name, Note string
+}
+
+// label is the option as the picker shows it.
+func (o Option) label() string {
+	if o.Note == "" {
+		return o.Name
+	}
+	return o.Name + " (" + o.Note + ")"
+}
+
+// PickOption is Pick for options with notes, and returns the chosen name.
+func (w *Wizard) PickOption(noun string, options []Option) (string, error) {
+	labels := make([]string, 0, len(options))
+	byLabel := make(map[string]string, len(options))
+	for _, o := range options {
+		labels = append(labels, o.label())
+		byLabel[o.label()] = o.Name
+	}
+	chosen, err := w.Pick(noun, labels)
+	return byLabel[chosen], err
 }
 
 func (w *Wizard) ask(label string) (string, error) {

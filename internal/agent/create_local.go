@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/airohq/airo-cli/internal/choice"
 	"github.com/airohq/airo-cli/internal/dryrun"
 	"github.com/airohq/airo-cli/internal/tunnel"
 )
@@ -25,7 +26,7 @@ func localSubstrate(ctx context.Context, c client.Client, ns string) (map[string
 	if err != nil {
 		return nil, err
 	}
-	h := newestDefault(items, harnesses.marker)
+	h := choice.NewestDefault(items, harnesses.Marker)
 	if len(items) == 1 {
 		h = &items[0]
 	}

@@ -55,7 +55,20 @@ func (r Requirements) Explain(project, feature string, err error) error {
 // Refused is the error for a refusal the command recognised itself, such as
 // a condition reason of a resource.
 func (r Requirements) Refused(project, feature string, err error) error {
-	return fmt.Errorf("project %s does not allow %s: ask a tenant administrator to enable %s: %w", project, feature, r.names(), err)
+	return r.refused("project "+project, feature, err)
+}
+
+// ExplainTenant is Explain for a feature of the whole tenant rather than of
+// a project, such as Connections.
+func (r Requirements) ExplainTenant(tenant, feature string, err error) error {
+	if err == nil || !apierrors.IsForbidden(err) {
+		return err
+	}
+	return r.refused("tenant "+tenant, feature, err)
+}
+
+func (r Requirements) refused(where, feature string, err error) error {
+	return fmt.Errorf("%s does not allow %s: ask a tenant administrator to enable %s: %w", where, feature, r.names(), err)
 }
 
 // names reads "the agents capability", or "the tunnels and local-agents

@@ -404,7 +404,7 @@ server-side apply with the field manager `airo`.
 
 **Every command that creates or changes resources takes `--dry-run`**, as
 kubectl's do: `agent create`, `agent update`, `agent serve`, `agent skill
-add`, `upgrade` and `remove`, `project create`, `tunnel` and `tunnel
+add`, `upgrade` and `remove`, `project create`, `connection create`, `trigger create`, `tunnel` and `tunnel
 create`. Add `-o yaml` or `-o json` to see the resources themselves, as the
 command would send them, in the order it would create them. It is a way to
 learn what a command means in Kubernetes terms:
@@ -433,6 +433,35 @@ A Tunnel's URL, which the cluster gives a Tunnel once it exists, stands in
 as `https://NAME.tunnel.invalid`. A resource that refers to another one of
 the same dry run, as a RoleBinding refers to its Role, cannot be checked by
 the cluster, so it is shown as airo would send it.
+
+### Wait until it is ready
+
+**`--wait` waits until the resources a command made are ready**, as `kubectl
+wait --for=condition=Ready` does: until each one's Ready condition is True
+for its current generation. `airo agent create`, `airo agent update`, `airo
+connection create` and `airo trigger create` take it.
+
+```sh
+airo trigger create --connection acme-slack --agent assistant --on mention --wait
+airo agent create reviewer --prompt-file prompt.md --wait --timeout 10m
+```
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--wait` | true in a terminal's wizard, false in scripts | Wait until the resources are ready |
+| `--timeout` | `5m` | How long to wait |
+
+Without `--wait`, a script's command ends when the cluster has the
+resources, as `kubectl create` does. `list`, `get` and `describe` show
+whether they are ready, and `airo chat` waits for its agent itself. A wait
+that times out, or a resource the cluster refuses, such as a Trigger whose
+filter does not compile, fails the command with the cluster's reason. The
+resource stays either way: the cluster's state is behind, not the resource.
+
+**A wizard waits by default, with a spinner**, and stops early where waiting
+would not help: when the resource waits for a person, such as a Connection
+for its install, or at the timeout or Ctrl-C. It then says why the resource
+is not ready, and ends without an error. `--wait=false` turns the wait off.
 
 ## Chat
 
@@ -624,8 +653,9 @@ Required capabilities: agents
 Run `airo agent` or `airo agents` to see the resource commands. To inspect an
 agent, use `airo agent get NAME`. To talk to it, use `airo chat -a NAME`.
 
-**`airo agent create` makes an agent from a prompt and waits until it is
-ready.**
+**`airo agent create` makes an agent from a prompt.** The wizard waits
+until it is ready, and a script with `--wait` ([Wait until it is
+ready](#wait-until-it-is-ready)).
 
 ```sh
 airo agent create                  # choose a name, instructions and skills
@@ -699,8 +729,9 @@ agent, or change it with `airo agent update`. Tools, an AgentTemplate
 (`spec.template.ref`) and the other fields of an Agent go in a file for
 `airo apply -f`, or change them with `airo agent edit NAME`.
 
-**`airo agent update` changes an agent's settings and waits until it is
-ready again.** Flags change only the settings they name. Without flags, on
+**`airo agent update` changes an agent's settings.** The wizard waits until
+it is ready again, and a script with `--wait`. Flags change only the
+settings they name. Without flags, on
 a terminal, it asks for each setting with the current value filled in, and
 Enter keeps it. Without `NAME` it asks for the agent first.
 
@@ -1217,6 +1248,155 @@ airo tunnel 3000 --name my-app        # serves it, and leaves it on exit
 airo tunnel list
 airo tunnel delete my-app
 ```
+
+## Connection
+
+Required capabilities: connections
+
+**`airo connection create` connects an account in an external system, such
+as a Slack workspace, for the whole tenant.** Every project of the tenant
+can use it, as Triggers do. On a terminal it asks for what the flags leave
+out, offers to open the install link in your browser, and waits until the
+account is connected.
+
+```sh
+airo connection create                        # open the creation wizard
+airo connection create --connector slack      # name it acme-slack, print the install link
+airo connection list
+airo connection get acme-slack
+airo connection delete acme-slack
+airo connector list                           # the connectors the platform offers
+```
+
+```text
+Creating connection in tenant acme
+
+? Choose a connector › slack (Airo's Slack app)
+? Name › acme-slack
+Created connection acme-slack in tenant acme
+  connector: slack
+  install:   https://connect.example.com/connections/acme-slack/install
+? Open the install link in your browser? (Y/n) › y
+  ready
+  account:   Acme
+```
+
+| Argument or flag | Default | Meaning |
+| --- | --- | --- |
+| `NAME` | `<tenant>-<connector>` | The Connection's name, which starts with the tenant's name and a hyphen |
+| `--connector` | the cluster's only one | The cluster's Connector to connect with, such as `slack` or `cloudevents` (`spec.connectorRef`). It can't change later |
+| `--slack-workspace` | any | For a connector of type `slack`, the ID of the only Slack workspace the install may choose, such as `T012AB3C4` (`spec.slack.teamID`) |
+
+**A Connection is cluster-scoped and belongs to the tenant**, so the command
+needs a tenant but no project. It creates only the fields the flags set,
+and the tenant's label:
+
+```sh
+airo apply -f - <<EOF
+apiVersion: airohq.dev/v1alpha1
+kind: Connection
+metadata:
+  name: acme-slack
+  labels:
+    airohq.dev/tenant: acme
+spec:
+  connectorRef:
+    name: slack
+EOF
+```
+
+**The connectors are the cluster's Connectors**, which whoever runs the
+platform adds, and every tenant may use: `airo connector list` and `airo
+connector describe NAME` show them. The wizard offers them. `--connector`
+takes any name, as the API does: a Connection whose Connector does not
+exist, or is not ready, says so in its status, and works once the Connector
+does.
+
+**The command waits for the install link**, which the cluster writes into
+the Connection's status. In a script it prints the link and ends, or with
+`--wait` waits until someone has installed the app. Open the link to
+finish; the same link reconnects the account later, such as after the
+app was removed from the workspace. A `cloudevents` Connection prints its
+webhook instead, and gets its token from a platform administrator. `airo
+connection get NAME` shows whether a Connection is ready, and `airo
+connection describe NAME` the reason and its events.
+
+`airo connection` names the kind `connections.airohq.dev`, because another
+group serves a kind named Connection too.
+
+## Trigger
+
+Required capabilities: agents, connections, triggers
+
+**`airo trigger create` sends a Connection's events, such as mentions in
+Slack, to an agent in your project**, and the agent's answers go back where
+the event came from. On a terminal it asks for the connection, the agent,
+which events, where replies go, and the name.
+
+```sh
+airo trigger create                                              # open the creation wizard
+airo trigger create --connection acme-slack --agent assistant --on mention,thread,dm
+airo trigger create helper --connection acme-slack --agent helper --on mention --reply channel
+airo trigger create ci --connection acme-ci --agent fixer --filter 'event.type == "build.failed"'
+airo trigger list
+airo trigger describe assistant-slack-mention                    # Events: Sent, Replied, TaskCompleted
+```
+
+```text
+Creating trigger in project acme-web
+
+? Choose a connection › acme-slack (slack, Acme)
+? Choose an agent › assistant (default)
+? Send mentions of the app in channels, by people (mention)? (y/N) › y
+? Send the rest of a thread after a mention, by people (thread)? (y/N) › y
+? Send direct messages to the app, by people (dm)? (y/N) › y
+? Send every event, from people and other bots (all)? (y/N) › n
+? Choose a reply mode › thread (default)
+Each Trigger is named NAME-<preset>, such as assistant-slack-mention.
+? Name › assistant-slack
+Created trigger acme-web/assistant-slack-mention: mentions of the app in channels, by people
+Created trigger acme-web/assistant-slack-thread: the rest of a thread after a mention, by people
+Created trigger acme-web/assistant-slack-dm: direct messages to the app, by people
+  connection: acme-slack
+  agent:      assistant
+```
+
+| Argument or flag | Default | Meaning |
+| --- | --- | --- |
+| `NAME` | `<agent>-<connection without the tenant>` | The Trigger's name, or with several presets the start of each name, followed by `-<preset>` |
+| `--connection` | the tenant's only one | The tenant's Connection whose events to take (`spec.connectionRef`) |
+| `--agent` | the project's only one, or its default | The agent that gets them (`spec.target.agentRef`) |
+| `--on` | asked on a terminal; in scripts this or `--filter` | The connector's presets of events, one Trigger for each, such as `mention,thread,dm` |
+| `--filter` | | A CEL expression on `event` instead of `--on`, for one Trigger (`spec.filter`) |
+| `--message` | the event as JSON | With `--filter`, a CEL expression for the text the agent gets (`spec.message`) |
+| `--reply` | the connection's default | Where answers go: one of the Connection's reply modes, such as `thread` or `channel`, or `none` (`spec.reply.mode`) |
+
+**The events come from the connector's presets.** The platform publishes
+them in each Connector's status, with the Trigger fields that take them,
+and airo copies those fields into one Trigger for each preset: `airo
+connector describe slack` lists them. Slack's are:
+
+| `--on` | Takes | Session |
+| --- | --- | --- |
+| `mention` | A person's mention of the app in a channel | The thread, which the mention starts |
+| `thread` | A person's message in a thread outside DMs | Joins the thread's session when a mention started one (`session.create: Never`); the agent answers only when the message is meant for it |
+| `dm` | A person's direct message to the app | The DM |
+| `all` | Every event, from people and other bots | The event's conversation |
+
+**airo takes no events you did not choose.** A script gives `--on` or
+`--filter`, and the wizard asks for each preset with no as the default.
+Presets may overlap, as `all` does with the others: the platform delivers
+an event once to each session, however many Triggers take it there.
+Declining every preset in the wizard asks for a filter of your own. The
+other fields of a Trigger, such as `limits.runsPerSessionPerHour` (20 turns
+an hour by default, which also stops two agents that answer each other),
+go in a file for `airo apply -f`.
+
+**The wizard waits until the Triggers are ready, and a script with
+`--wait`.** Without it the command ends when the cluster has them. `airo
+trigger list` shows whether each is ready, and `airo trigger describe NAME`
+why not, such as a Connection that is not installed yet or a filter that
+does not compile. A Trigger is ready once what it waits for is.
 
 ## Develop
 

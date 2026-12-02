@@ -142,6 +142,33 @@ func TestNamesComplete(t *testing.T) {
 	walk(newRoot())
 }
 
+// A command that creates or changes a resource with a Ready condition
+// waits for it with --wait and --timeout (DESIGN.md#flags). airo tunnel
+// create always waits, for the URLs it prints, and skill commands always
+// wait. delete has kubectl's --wait, for the resource to be gone.
+func TestCreatesHaveAWait(t *testing.T) {
+	waits := map[string]bool{
+		"airo agent create": true, "airo agent update": true,
+		"airo connection create": true, "airo trigger create": true,
+	}
+	var walk func(*cobra.Command)
+	walk = func(cmd *cobra.Command) {
+		deletes := cmd.Name() == "delete" || !cmd.HasParent() // airo KIND delete NAME
+		for _, flag := range []string{"wait", "timeout"} {
+			if deletes {
+				break
+			}
+			if has := cmd.Flags().Lookup(flag) != nil; has != waits[cmd.CommandPath()] {
+				t.Errorf("%s has --%s: %t, want %t", cmd.CommandPath(), flag, has, waits[cmd.CommandPath()])
+			}
+		}
+		for _, child := range cmd.Commands() {
+			walk(child)
+		}
+	}
+	walk(newRoot())
+}
+
 // Every command that creates or changes resources takes --dry-run and -o
 // (DESIGN.md#arguments-and-flags). edit has none, as kubectl's has none.
 func TestWritesHaveADryRun(t *testing.T) {
@@ -151,6 +178,8 @@ func TestWritesHaveADryRun(t *testing.T) {
 		"airo project create": true, "airo tunnel": true, "airo tunnel create": true,
 		"airo create": true, "airo agent delete": true, "airo project delete": true,
 		"airo tenant delete": true, "airo tunnel delete": true,
+		"airo connection create": true, "airo connection delete": true,
+		"airo trigger create": true, "airo trigger delete": true,
 		"airo": true, // for airo KIND delete NAME
 	}
 	var walk func(*cobra.Command)
@@ -204,6 +233,10 @@ func TestHelpNamesRequiredCapabilities(t *testing.T) {
 		"airo session cancel":      "agents",
 		"airo tunnel":              "tunnels",
 		"airo tunnel create":       "tunnels",
+		"airo connection":          "connections",
+		"airo connection create":   "connections",
+		"airo trigger":             "agents, connections, triggers",
+		"airo trigger create":      "agents, connections, triggers",
 	}
 	var walk func(*cobra.Command)
 	walk = func(cmd *cobra.Command) {

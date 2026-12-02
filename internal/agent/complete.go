@@ -13,7 +13,7 @@ import (
 
 // completeNames lists the names of k in the selected project, for a shell
 // completion.
-func completeNames(flags *genericclioptions.ConfigFlags, k choice) func(string) []string {
+func completeNames(flags *genericclioptions.ConfigFlags, k kindRef) func(string) []string {
 	return generic.Names(flags, strings.ToLower(k.gvk.Kind)+"."+k.gvk.Group, nil)
 }
 

@@ -22,7 +22,7 @@ airo chat "fix the build"    # a prompt for the default agent
 | Noun | A kind of resource, such as `tunnel` or `agent`. `tunnels` and `agents` mean the same |
 | No verb | The noun's default task, if it has one. Otherwise the help |
 | `list`, `get`, `describe`, `edit`, `delete` | Work for every kind the cluster serves, also kinds this binary does not know |
-| `create` | Resource-specific flags. Agent and tunnel also prompt for missing input on a terminal |
+| `create` | Resource-specific flags. Agent, connection, trigger and tunnel also prompt for missing input on a terminal |
 | Other verbs | Actions of one noun, such as `airo agent logs` |
 | Inner noun | A part of a resource, such as `airo agent skill add SOURCE --agent NAME`. See below |
 | No noun | Standalone actions such as `airo chat [PROMPT]`, `airo login`, `airo status`, `airo whoami`, `airo create -f`, `airo apply -f`, `airo version` |
@@ -217,6 +217,28 @@ tunnel 3000` serves a local port. A bare `airo agent` shows its resource command
   after printing. `edit` has no dry run, as kubectl's has none: the editor
   shows the change before it is saved. A command builds its writes on the
   `internal/dryrun` client, so that one flag covers them all.
+- **A create ends when the cluster has the resources**, as `kubectl
+  create` does. It does not check references: a resource that refers to
+  one that does not exist yet, such as a Connection before its Connector,
+  is the cluster's to report in its status, and works once the other
+  exists. The command reads the cluster only to offer choices, and waits
+  for what it prints, such as a Connection's install link or a Tunnel's
+  URL. `list`, `get` and `describe` show the rest.
+- **`--wait` waits until the resources are ready**, on every command that
+  creates or changes a kind with a Ready condition, with `--timeout`
+  (default 5m). Ready is the condition True for the resource's current
+  generation, as `kubectl wait --for=condition=Ready` reads it, so one
+  package, `internal/await`, serves every kind. A command waits for the
+  resources of its own kind only, not for others it writes. A kind lists
+  the Ready reasons that waiting does not change, which fail the wait at
+  once, and those that wait for a person, such as an install. A script
+  waits only with `--wait`, and a timeout fails it. A wizard waits unless
+  `--wait=false`, with a spinner, and ends without an error at a reason
+  that waits for a person, at the timeout or at Ctrl-C, saying why the
+  resource is not ready. The resource stays whatever happens.
+- **A command takes nothing the person did not choose** where a default
+  would act in their name, such as the events an agent answers. A script
+  names them, and the wizard asks with no as the default.
 - **A dry run says where it differs from the real run**, in a note on
   standard error. A value only the cluster gives a resource once it exists,
   such as a Tunnel's URL, has a stand-in under the reserved `.invalid`

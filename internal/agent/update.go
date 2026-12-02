@@ -10,7 +10,6 @@ import (
 	"sort"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/spf13/cobra"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -19,6 +18,7 @@ import (
 	"k8s.io/kubectl/pkg/cmd/util/editor"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/airohq/airo-cli/internal/await"
 	"github.com/airohq/airo-cli/internal/dryrun"
 	"github.com/airohq/airo-cli/internal/generic"
 	"github.com/airohq/airo-cli/internal/ui"
@@ -52,11 +52,13 @@ func (ch changes) none() bool {
 func newUpdateCommand(flags *genericclioptions.ConfigFlags) *cobra.Command {
 	var o options
 	var dry *dryrun.Options
+	var wait *await.Options
 	cmd := &cobra.Command{
 		Use:   "update [NAME]",
 		Short: "Change an agent's instructions, description, harness or model",
 		Long: `Update changes the settings of an Agent that the flags name, and only
-those, then waits until the agent is ready again.
+those. The wizard then waits until the agent is ready again, and a script
+with --wait.
 
 Without flags, on a terminal, it asks for each setting with the current
 value filled in: Enter keeps it. Instructions of several lines open in
@@ -92,7 +94,7 @@ airo agent edit NAME.`,
 				if name == "" {
 					return errors.New("name the agent to update: airo agent update NAME")
 				}
-				return update(ctx, cmd.OutOrStdout(), c, ns, name, ch, readyTimeout)
+				return update(ctx, cmd.OutOrStdout(), c, ns, name, ch, nil, wait)
 			}
 			header := fmt.Sprintf("Updating an agent in project %s", ui.Text(ns))
 			if name != "" {
@@ -114,7 +116,7 @@ airo agent edit NAME.`,
 			if ch, err = askChanges(ctx, w, c, ns, name); err != nil {
 				return err
 			}
-			return update(ctx, cmd.OutOrStdout(), c, ns, name, ch, readyTimeout)
+			return update(ctx, cmd.OutOrStdout(), c, ns, name, ch, w, wait)
 		},
 	}
 	cmd.Flags().StringVar(&o.prompt, "prompt", "", "the agent's new system prompt")
@@ -126,6 +128,7 @@ airo agent edit NAME.`,
 	cmd.ValidArgsFunction = generic.FirstArg(CompleteAgents(flags))
 	completeAgentRefs(cmd, flags)
 	dry = dryrun.AddFlags(cmd)
+	wait = await.AddFlags(cmd)
 	return cmd
 }
 
@@ -254,27 +257,27 @@ func askChanges(ctx context.Context, w *wizard.Wizard, c client.Client, ns, name
 
 // pickCurrent offers the project's items of a kind with the current one
 // marked, which Enter keeps.
-func pickCurrent(ctx context.Context, w *wizard.Wizard, c client.Client, ns string, k choice, current string) (*unstructured.Unstructured, error) {
+func pickCurrent(ctx context.Context, w *wizard.Wizard, c client.Client, ns string, k kindRef, current string) (*unstructured.Unstructured, error) {
 	items, err := list(ctx, c, ns, k)
 	if err != nil {
 		return nil, err
 	}
 	if len(items) == 0 {
-		return nil, fmt.Errorf("project %s has no %s, and an agent needs one: ask who runs the platform, or add one with airo apply -f", ns, k.noun)
+		return nil, fmt.Errorf("project %s has no %s, and %s", ns, k.Noun, k.Missing)
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].GetName() < items[j].GetName() })
 	labels := make([]string, len(items))
 	at := -1
 	for i := range items {
 		labels[i] = items[i].GetName()
-		if k.note != nil && k.note(&items[i]) != "" {
-			labels[i] += " (" + k.note(&items[i]) + ")"
+		if k.Note != nil && k.Note(&items[i]) != "" {
+			labels[i] += " (" + k.Note(&items[i]) + ")"
 		}
 		if items[i].GetName() == current {
 			at = i
 		}
 	}
-	label, err := w.PickCurrent(k.noun, labels, at)
+	label, err := w.PickCurrent(k.Noun, labels, at)
 	if err != nil {
 		return nil, err
 	}
@@ -283,12 +286,12 @@ func pickCurrent(ctx context.Context, w *wizard.Wizard, c client.Client, ns stri
 			return &items[i], nil
 		}
 	}
-	return nil, fmt.Errorf("no %s chosen", k.noun)
+	return nil, fmt.Errorf("no %s chosen", k.Noun)
 }
 
 // update changes the Agent's settings that ch names, and only those, then
 // waits until the cluster runs the changed Agent.
-func update(ctx context.Context, out io.Writer, c client.Client, ns, name string, ch changes, timeout time.Duration) error {
+func update(ctx context.Context, out io.Writer, c client.Client, ns, name string, ch changes, w *wizard.Wizard, wait *await.Options) error {
 	if ch.harness != nil {
 		h, err := choose(ctx, c, ns, harnesses, *ch.harness, nil)
 		if err != nil {
@@ -357,12 +360,7 @@ func update(ctx context.Context, out io.Writer, c client.Client, ns, name string
 	show("description", before.description, after.description)
 	show("harness", before.harness, after.harness)
 	show("model", before.model, after.model)
-	stays := fmt.Sprintf("The agent keeps the change: see it with airo agent get %s, or change it again with airo agent update %s", name, name)
-	if err := waitReady(ctx, c, a, timeout, stays); err != nil {
-		return err
-	}
-	fmt.Fprintln(out, "  ready")
-	return nil
+	return wait.Wait(ctx, out, c, w, agentKind, a)
 }
 
 // applyChanges sets the changed fields of the Agent, and only those, and

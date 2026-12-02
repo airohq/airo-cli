@@ -13,9 +13,11 @@ import (
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 
 	"github.com/airohq/airo-cli/internal/agent"
+	"github.com/airohq/airo-cli/internal/connection"
 	"github.com/airohq/airo-cli/internal/generic"
 	"github.com/airohq/airo-cli/internal/login"
 	"github.com/airohq/airo-cli/internal/session"
+	"github.com/airohq/airo-cli/internal/trigger"
 	"github.com/airohq/airo-cli/internal/tunnel"
 	"github.com/airohq/airo-cli/internal/ui"
 )
@@ -85,6 +87,8 @@ supports list, get, describe, edit and delete.`,
 	}
 	addGroup("resource", "Resource Commands",
 		agent.NewCommand(flags),
+		connection.NewCommand(flags, func() string { return selection.Tenant }),
+		trigger.NewCommand(flags, func() string { return selection.Tenant }),
 		tunnel.NewCommand(flags),
 	)
 	chat := agent.NewChatCommand(flags)

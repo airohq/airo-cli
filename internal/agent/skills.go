@@ -25,6 +25,7 @@ import (
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/airohq/airo-cli/internal/await"
 	"github.com/airohq/airo-cli/internal/dryrun"
 	"github.com/airohq/airo-cli/internal/generic"
 	"github.com/airohq/airo-cli/internal/picker"
@@ -361,10 +362,6 @@ func find(agent string, entries []any, name string) (int, error) {
 	}
 	sort.Strings(names)
 	return -1, fmt.Errorf("agent %s has no skill named %s: it has %s", agent, name, strings.Join(names, ", "))
-}
-
-func skillStays(agent string) string {
-	return fmt.Sprintf("The agent keeps the change: see its skills with airo agent skill list --agent %s", agent)
 }
 
 // listSkills prints the Agent's skills as a table.
@@ -713,13 +710,10 @@ func removeSkill(ctx context.Context, out io.Writer, c client.Client, ns, agent,
 	return finish(ctx, out, c, a, timeout)
 }
 
-// finish waits until the cluster runs the changed Agent.
+// finish waits until the cluster runs the changed Agent. A skill command
+// always waits.
 func finish(ctx context.Context, out io.Writer, c client.Client, a *unstructured.Unstructured, timeout time.Duration) error {
-	if err := waitReady(ctx, c, a, timeout, skillStays(a.GetName())); err != nil {
-		return err
-	}
-	fmt.Fprintln(out, "  ready")
-	return nil
+	return await.For(timeout).Wait(ctx, out, c, nil, agentKind, a)
 }
 
 // skillTarget is the project and the Agent a skill command acts on.

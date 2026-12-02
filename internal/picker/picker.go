@@ -29,7 +29,11 @@ func Linked(ctx context.Context, in io.Reader, out io.Writer, noun string, names
 	if len(names) == 0 {
 		return "", fmt.Errorf("no %s choices available", noun)
 	}
-	m := &menu{label: "Choose a " + noun, names: names, current: current, palette: ui.NewPalette(out),
+	article := "a "
+	if noun != "" && strings.ContainsRune("aeiou", rune(noun[0])) {
+		article = "an "
+	}
+	m := &menu{label: "Choose " + article + noun, names: names, current: current, palette: ui.NewPalette(out),
 		filter: textinput.New(), visible: 6}
 	m.filter.Prompt = ""
 	m.resetMatches()

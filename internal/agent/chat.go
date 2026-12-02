@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/airohq/airo-cli/internal/bearer"
+	"github.com/airohq/airo-cli/internal/choice"
 	"github.com/airohq/airo-cli/internal/generic"
 	"github.com/airohq/airo-cli/internal/picker"
 	"github.com/airohq/airo-cli/internal/ui"
@@ -263,7 +264,7 @@ func pick(ctx context.Context, c client.Client, ns, name string, ask func([]stri
 	case len(names) == 1:
 		return names[0], nil
 	}
-	if d := newestDefault(items, defaultAnnotation); d != nil {
+	if d := choice.NewestDefault(items, defaultAnnotation); d != nil {
 		return d.GetName(), nil
 	}
 	if ask != nil {
@@ -711,7 +712,7 @@ func awaitAgent(ctx context.Context, c client.Reader, ns, name string, in io.Rea
 		return a, err
 	}
 	if ui.Styled(errOut) && ui.IsTerminal(in) {
-		err = spinUntilReady(ctx, in, errOut, name, func(ctx context.Context, report func(string)) error {
+		err = ui.SpinUntilReady(ctx, in, errOut, "agent "+name, func(ctx context.Context, report func(string)) error {
 			return waitForSessions(ctx, check, report, readyPoll)
 		})
 	} else {
