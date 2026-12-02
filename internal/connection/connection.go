@@ -225,7 +225,7 @@ func create(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizar
 		return nil
 	}
 	installing := false
-	if w != nil && s.installURL != "" && s.reason != reasonConnectorNotReady {
+	if w != nil && ui.WebPage(s.installURL) && s.reason != reasonConnectorNotReady {
 		open, err := w.Confirm("Open the install link in your browser?", true)
 		if wizard.Canceled(err) {
 			open, err = false, nil
@@ -289,14 +289,23 @@ type status struct {
 	account         string
 }
 
+// statusOf reads what a Connection's status says, without terminal
+// controls: the operator and the external account, such as a Slack
+// workspace's name, write it.
 func statusOf(conn *unstructured.Unstructured) status {
 	var s status
-	s.installURL, _, _ = unstructured.NestedString(conn.Object, "status", "install", "url")
-	s.webhookURL, _, _ = unstructured.NestedString(conn.Object, "status", "webhook", "url")
-	s.account, _, _ = unstructured.NestedString(conn.Object, "status", "account", "name")
+	s.installURL = textAt(conn, "status", "install", "url")
+	s.webhookURL = textAt(conn, "status", "webhook", "url")
+	s.account = textAt(conn, "status", "account", "name")
 	r := condition.ReadyOf(conn)
-	s.seen, s.ready, s.reason, s.message = r.Seen, r.True, r.Reason, r.Message
+	s.seen, s.ready, s.reason, s.message = r.Seen, r.True, r.Reason, ui.Text(r.Message)
 	return s
+}
+
+// textAt returns the string field at path, without terminal controls.
+func textAt(obj *unstructured.Unstructured, path ...string) string {
+	s, _, _ := unstructured.NestedString(obj.Object, path...)
+	return ui.Text(s)
 }
 
 // printStatus shows what the person needs next: the install link, or where

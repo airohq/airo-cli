@@ -15,6 +15,7 @@ import (
 	"github.com/airohq/airo-cli/internal/choice"
 	"github.com/airohq/airo-cli/internal/condition"
 	"github.com/airohq/airo-cli/internal/generic"
+	"github.com/airohq/airo-cli/internal/ui"
 )
 
 // The kind of the integrations the platform offers, such as Airo's Slack
@@ -68,7 +69,7 @@ func connectorNote(u *unstructured.Unstructured) string {
 func connectorOf(u *unstructured.Unstructured) Connector {
 	c := Connector{Name: u.GetName(), Ready: condition.ReadyOf(u)}
 	c.Type, _, _ = unstructured.NestedString(u.Object, "spec", "type")
-	c.Description, _, _ = unstructured.NestedString(u.Object, "spec", "description")
+	c.Description = textAt(u, "spec", "description")
 	presets, _, _ := unstructured.NestedSlice(u.Object, "status", "presets")
 	for _, p := range presets {
 		m, ok := p.(map[string]any)
@@ -78,6 +79,9 @@ func connectorOf(u *unstructured.Unstructured) Connector {
 		var ps Preset
 		ps.Name, _, _ = unstructured.NestedString(m, "name")
 		ps.Description, _, _ = unstructured.NestedString(m, "description")
+		// Shown on the terminal; the filter and message go back to the
+		// cluster unchanged.
+		ps.Name, ps.Description = ui.Text(ps.Name), ui.Text(ps.Description)
 		ps.Filter, _, _ = unstructured.NestedString(m, "trigger", "filter")
 		ps.Message, _, _ = unstructured.NestedString(m, "trigger", "message")
 		ps.SessionCreate, _, _ = unstructured.NestedString(m, "trigger", "session", "create")

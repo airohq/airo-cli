@@ -65,12 +65,12 @@ func Choose(ctx context.Context, c client.Client, tenant, name string, pick choi
 
 func infoOf(conn *unstructured.Unstructured) Info {
 	i := Info{Name: conn.GetName(), Ready: condition.ReadyOf(conn)}
-	i.Connector, _, _ = unstructured.NestedString(conn.Object, "spec", "connectorRef", "name")
+	i.Connector = textAt(conn, "spec", "connectorRef", "name")
 	if i.Connector == "" {
 		// A Connection stored before connectorRef existed.
-		i.Connector, _, _ = unstructured.NestedString(conn.Object, "spec", "connector")
+		i.Connector = textAt(conn, "spec", "connector")
 	}
-	i.Account, _, _ = unstructured.NestedString(conn.Object, "status", "account", "name")
+	i.Account = textAt(conn, "status", "account", "name")
 	def, _, _ := unstructured.NestedString(conn.Object, "status", "reply", "default")
 	modes, _, _ := unstructured.NestedStringSlice(conn.Object, "status", "reply", "modes")
 	if def != "" {

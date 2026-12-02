@@ -271,3 +271,27 @@ func TestCheckName(t *testing.T) {
 		}
 	}
 }
+
+// What the cluster writes reaches the terminal without its controls, and
+// an install link that is no web page is shown but not offered to open.
+func TestCreateShowsClusterTextSafely(t *testing.T) {
+	c := operator(func(int, *unstructured.Unstructured) map[string]any {
+		s := ready("False", "InstallRequired", "open \x1b[2Jthe link")
+		s["install"] = map[string]any{"url": "file:///Applications/Calculator.app\x1b[1A"}
+		return s
+	})
+	var out, prompts bytes.Buffer
+	opened := false
+	openBrowser = func(string) { opened = true }
+	defer func() { openBrowser = func(string) {} }()
+	w := wizard.Plain(t.Context(), strings.NewReader("y\n"), &prompts)
+	if err := create(t.Context(), &out, c, w, "acme", "acme-slack", options{connector: "slack", wait: await.Unset(time.Second)}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.ContainsRune(out.String(), '\x1b') || !strings.Contains(out.String(), "  not ready: open the link\n") {
+		t.Errorf("output %q", &out)
+	}
+	if opened || strings.Contains(prompts.String(), "Open the install link") {
+		t.Errorf("offered to open a file: link; prompts %q", &prompts)
+	}
+}

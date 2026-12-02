@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/airohq/airo-cli/internal/condition"
+	"github.com/airohq/airo-cli/internal/ui"
 	"github.com/airohq/airo-cli/internal/wizard"
 )
 
@@ -146,6 +147,8 @@ func (o *Options) Wait(ctx context.Context, out io.Writer, c client.Client, w *w
 			at = obj
 			err := condition.Wait(ctx, c, obj, 0, func(u *unstructured.Unstructured) bool {
 				last = k.stateOf(ctx, c, u)
+				// The cluster writes it, and the terminal shows it.
+				last.Why = ui.Text(last.Why)
 				report(last.Why)
 				return last.Ready || last.Refused || (w != nil && last.Blocked)
 			})
