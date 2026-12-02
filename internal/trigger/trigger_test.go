@@ -161,7 +161,7 @@ func TestCreateWizard(t *testing.T) {
 	var out, prompts bytes.Buffer
 	// Connection 2 (acme-support), agent 2 (helper), mentions only, the
 	// reply mode channel, and the suggested name.
-	answers := "2\n2\ny\nn\nn\n\n2\n\n"
+	answers := "2\n2\n1\n2\n\n"
 	w := wizard.Plain(t.Context(), strings.NewReader(answers), &prompts)
 	if err := create(t.Context(), &out, c, w, "acme", "acme-web", "", options{}); err != nil {
 		t.Fatalf("%v; prompts %q", err, &prompts)
@@ -170,7 +170,7 @@ func TestCreateWizard(t *testing.T) {
 	if spec["connectionRef"].(map[string]any)["name"] != "acme-support" || spec["reply"].(map[string]any)["mode"] != "channel" {
 		t.Errorf("spec = %v", spec)
 	}
-	for _, want := range []string{"acme-slack (slack, Acme)", "Send mentions of the app in channels, by people (mention)? (y/N)", "Send the rest of a thread", "Send direct messages", "Send every event, from people and other bots (all)? (y/N)", "thread (default)", "none (the agent answers nowhere)", "? Name [helper-support]"} {
+	for _, want := range []string{"acme-slack (slack, Acme)", "? Events to send to the agent\n  1. mention (Mentions of the app in channels, by people)\n  2. thread (The rest", "5. Write a custom filter", "? Events to send to the agent › mention\n", "thread (default)", "none (the agent answers nowhere)", "? Name [helper-support]"} {
 		if !strings.Contains(prompts.String(), want) {
 			t.Errorf("prompts %q lack %q", &prompts, want)
 		}
@@ -264,12 +264,14 @@ func TestCreatePresetsOfOtherConnectors(t *testing.T) {
 	}
 }
 
-// Declining every preset in the wizard asks for a filter of one's own.
+// Writing a custom filter in the wizard takes it in place of presets, and
+// an empty filter goes back to the presets.
 func TestCreateWizardOwnFilter(t *testing.T) {
 	c := cluster(readyTrue, slackConnection("acme", "acme-slack"), agentObject("assistant"))
 	var prompts bytes.Buffer
-	// No to each preset, a filter, and the default reply mode.
-	answers := "n\nn\nn\nn\n" + `event.type == "reaction_added"` + "\n\n"
+	// A custom filter left empty, presets with a custom filter, which the
+	// wizard refuses, a custom filter, and the default reply mode.
+	answers := "5\n\n1,5\n5\n" + `event.type == "reaction_added"` + "\n\n"
 	w := wizard.Plain(t.Context(), strings.NewReader(answers), &prompts)
 	o := options{connection: "acme-slack", agent: "assistant"}
 	if err := create(t.Context(), &bytes.Buffer{}, c, w, "acme", "acme-web", "reactions", o); err != nil {
@@ -277,6 +279,9 @@ func TestCreateWizardOwnFilter(t *testing.T) {
 	}
 	if spec := trigger(t, c, "reactions"); spec["filter"] != `event.type == "reaction_added"` {
 		t.Errorf("spec = %v", spec)
+	}
+	if !strings.Contains(prompts.String(), "Choose 5 alone, or only the others.") {
+		t.Errorf("prompts %q", &prompts)
 	}
 }
 
