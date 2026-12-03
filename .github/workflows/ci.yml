@@ -11,8 +11,8 @@ on:
 permissions:
   contents: read
 
-# A new push to a PR cancels its older run. Runs on main finish, so every
-# merge publishes.
+# A new push to a PR cancels its older run. A run on main is never cancelled
+# midway; when merges queue up, the newest waiting run (with every commit) runs.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -70,7 +70,8 @@ jobs:
 
   test:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    # Runs in full if the changes job itself fails.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -87,7 +88,8 @@ jobs:
   # itself. airo runs on people's machines with their Kubernetes token.
   vulnerabilities:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    # Runs in full if the changes job itself fails.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,7 +102,8 @@ jobs:
   # configuration fails here and not on the tag.
   build:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    # Runs in full if the changes job itself fails.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
