@@ -1,0 +1,72 @@
+# pre-commit framework config: https://pre-commit.com
+#
+# One-time setup:
+#   brew install pre-commit   # or: pipx install pre-commit
+#   pre-commit install
+#
+# Run across the repository: pre-commit run --all-files
+#
+# The same checks as CI (.github/workflows/ci.yml), on the files a commit
+# changes.
+fail_fast: true
+repos:
+  # General file hygiene
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-yaml
+        args: [--allow-multiple-documents]
+      - id: check-merge-conflict
+      - id: check-added-large-files
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: detect-private-key
+
+  - repo: local
+    hooks:
+      - id: go-fmt
+        name: gofmt
+        entry: gofmt -l -w
+        language: system
+        types: [go]
+
+      - id: go-mod-tidy
+        name: go mod tidy
+        entry: go mod tidy -diff
+        language: system
+        files: (\.go|go\.mod|go\.sum)$
+        pass_filenames: false
+
+      - id: go-vet
+        name: go vet
+        entry: go vet ./...
+        language: system
+        types: [go]
+        pass_filenames: false
+
+      # CI adds -race.
+      - id: go-test
+        name: go test
+        entry: go test ./...
+        language: system
+        types: [go]
+        pass_filenames: false
+
+      # Known vulnerabilities the code reaches. CI's vulnerabilities job runs
+      # it too, weekly as well, because a new advisory can affect unchanged
+      # code.
+      - id: govulncheck
+        name: govulncheck
+        entry: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+        language: system
+        files: (\.go|go\.mod|go\.sum)$
+        pass_filenames: false
+
+      # The release configuration is valid. CI's build job builds every
+      # release binary with it.
+      - id: goreleaser-check
+        name: goreleaser check
+        entry: go run github.com/goreleaser/goreleaser/v2@v2.20.2 check
+        language: system
+        files: ^\.goreleaser\.yaml$
+        pass_filenames: false
