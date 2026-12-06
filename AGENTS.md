@@ -58,6 +58,9 @@ coding agents and people changing this repository; keep it short.
   commit messages and pull request description, against CONTRIBUTING.md
   as well as this file and DESIGN.md, and reports a breach as a finding
   to fix before merge.
+- **A pull request states what a person must do or check after the
+  merge**, under "Manual steps" and "Verify after merge". Leave a section
+  out when it has nothing to say.
 
 ## Command design
 
