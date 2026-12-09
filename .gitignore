@@ -3,3 +3,6 @@ dist/
 
 # Claude Code's worktrees, each a checkout of its own
 .claude/worktrees/
+
+# APM: downloaded packages; the installed skills are in .agents/skills
+apm_modules/
