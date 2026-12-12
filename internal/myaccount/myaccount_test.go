@@ -190,6 +190,7 @@ func TestLinkRefusedInTheBrowser(t *testing.T) {
 	for name, query := range map[string]url.Values{
 		"denied":      {"error": {"access_denied"}, "error_description": {"The person said no"}},
 		"wrong state": {"connect_code": {"code-1"}, "state": {"someone-else"}},
+		"no state":    {"connect_code": {"code-1"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p, c := newProvider(t)

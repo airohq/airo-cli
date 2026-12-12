@@ -146,10 +146,15 @@ func (c *Client) Link(ctx context.Context, out io.Writer, connection string) err
 		return fmt.Errorf("nobody approved the link in the browser within %s", linkTimeout)
 	}
 	code := params.Get("connect_code")
-	if got := params.Get("state"); code == "" || (got != "" && got != state) {
+	if code == "" || params.Get("state") != state {
 		why := ui.Text(strings.TrimSpace(params.Get("error") + " " + params.Get("error_description")))
-		if why == "" {
+		switch {
+		case why != "":
+		case code == "":
 			why = "the browser returned without a code"
+		default:
+			// A page other than the provider's called the listener.
+			why = "the browser returned without this link's state"
 		}
 		return fmt.Errorf("the account was not linked: %s", why)
 	}
