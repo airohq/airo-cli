@@ -8,7 +8,7 @@ coding agents and people changing this repository; keep it short.
 | Path | Holds |
 | --- | --- |
 | `cmd/airo` | The entry point: the root command and kubectl's flags. A first word that is no command goes to `internal/generic` |
-| `internal/login` | `airo login`, `airo logout`, `airo account`, `airo tenant`, `airo project`, `airo status`, `airo whoami`, the hidden `airo context`, and `airo credential`, the kubeconfig's exec plugin |
+| `internal/login` | `airo login`, `airo logout`, `airo account`, `airo tenant`, `airo project`, `airo status`, `airo whoami`, the hidden `airo context`, and `airo credential`, the kubeconfig's exec plugin. `access.go` fetches an access token for another API from the same sign-in, and `lock.go` guards the token cache |
 | `internal/generic` | `list`, `get`, `describe`, `edit` and `delete` for any kind in the cluster, plus manifest-based `airo create` and `airo apply`, and `airo api-resources` |
 | `internal/agent` | `airo chat` for conversations and `airo agent` for resource commands. `a2a.go` holds the whole wire protocol of the agents' API, and `api.go` what other packages get of it |
 | `internal/session` | `airo session`: list and view the person's sessions, and cancel a running turn. It reaches the agents' API only through `internal/agent` |
@@ -21,6 +21,8 @@ coding agents and people changing this repository; keep it short.
 | `internal/ui` | Terminal detection, colour roles and Markdown rendering shared by commands |
 | `internal/connection` | `airo connection`: the tenant's Connections to external accounts, and the create wizard. `connector.go` reads the cluster's Connectors and their presets |
 | `internal/trigger` | `airo trigger`: Triggers that send a Connection's events to an agent, and the create wizard |
+| `internal/mcp` | `airo mcp`: MCPs that allow a Connection's tools in a project, installing one into Claude Code, and `airo mcp headers`, the helper Claude Code runs. `agent.go` is the only code that calls `claude`, and `state.go` records what airo installed |
+| `internal/myaccount` | Linking a person's account at an external service through the identity provider's API. The only package that knows which identity provider the platform uses ([DESIGN.md](DESIGN.md#apis)) |
 | `internal/choice` | Resolving a resource a command refers to: the flag's name, a picker, or the only one or the default |
 | `internal/condition` | Reading a resource's Ready condition and waiting for it |
 | `internal/await` | `--wait` and `--timeout` of the commands that create or change resources |

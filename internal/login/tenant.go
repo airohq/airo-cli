@@ -135,6 +135,7 @@ func switchTenant(ctx context.Context, out io.Writer, flags *genericclioptions.C
 	if err := edit.save(cfg); err != nil {
 		return err
 	}
+	AfterSwitch(cfg.CurrentContext)
 	if err := rememberPrevious(store, "tenant", current, target); err != nil {
 		return err
 	}

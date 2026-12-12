@@ -22,7 +22,7 @@ airo chat "fix the build"    # a prompt for the default agent
 | Noun | A kind of resource, such as `tunnel` or `agent`. `tunnels` and `agents` mean the same |
 | No verb | The noun's default task, if it has one. Otherwise the help |
 | `list`, `get`, `describe`, `edit`, `delete` | Work for every kind the cluster serves, also kinds this binary does not know |
-| `create` | Resource-specific flags. Agent, connection, trigger and tunnel also prompt for missing input on a terminal |
+| `create` | Resource-specific flags. Agent, connection, trigger, mcp and tunnel also prompt for missing input on a terminal |
 | Other verbs | Actions of one noun, such as `airo agent logs` |
 | Inner noun | A part of a resource, such as `airo agent skill add SOURCE --agent NAME`. See below |
 | No noun | Standalone actions such as `airo chat [PROMPT]`, `airo login`, `airo status`, `airo whoami`, `airo create -f`, `airo apply -f`, `airo version` |
@@ -743,6 +743,36 @@ conditions:
   token.
 - **The caller is the person signed in with `airo login`.** No self-declared
   identity.
+
+**A token for another API comes from the same sign-in.** An API that takes
+an access token of its own, such as an MCP's address, names the audience in
+the cluster, in the resource's status. `airo` fetches that token with the
+sign-in's refresh token at the issuer the kubeconfig names, and caches it
+next to the sign-in's other tokens until shortly before it expires. The
+refresh token rotates and kubectl's credential plugin shares it, so every
+refresh holds the cache's lock: one process refreshes and the others read
+what it saved. A token is never printed, logged or put in a URL. The one
+command that prints one, `airo mcp headers`, is the helper another program
+runs for exactly that, and is hidden.
+
+**One package knows the identity provider.** Linking a person's account at
+an external service is the identity provider's own API, not the cluster's.
+`internal/myaccount` speaks Auth0's My Account API, and holds the one
+address `airo` derives instead of reading: the issuer's with `me/` added.
+Nothing else in `airo` may depend on which identity provider the platform
+uses. Another provider gets another package like it.
+
+**A helper another program runs never asks a person.** `airo mcp headers`,
+like `airo credential` in a completion, opens no browser and prompts for
+nothing: it prints its answer on standard output and nothing else, or fails
+with one line on standard error.
+
+**`airo` changes another program's configuration only through that program,
+and only what it added.** `airo mcp install` adds an MCP server to Claude
+Code with `claude mcp add-json`, and records it in `airo/mcp.json` in the
+user's configuration directory. Every later change, such as the switch of
+an account or a tenant, touches only the entries recorded there. An entry
+the person made stays, also under the same name.
 
 **Public services outside the platform may have a built-in address** when
 the call carries no credentials and holds nothing of the project. Pinning a

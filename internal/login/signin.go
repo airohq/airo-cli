@@ -145,6 +145,7 @@ func run(ctx context.Context, in io.Reader, out, prompt io.Writer, flags *generi
 	if err := edit.save(cfg); err != nil {
 		return err
 	}
+	AfterSwitch(cfg.CurrentContext)
 	if account == o.session {
 		fmt.Fprintf(out, "Signed in as %s\n", account)
 	} else {
