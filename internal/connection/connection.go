@@ -51,7 +51,6 @@ const (
 	reasonInstallRequired   = "InstallRequired"
 	reasonUninstalled       = "Uninstalled"
 	reasonNoTenant          = "NoTenant"
-	reasonDuplicate         = "Duplicate"
 	reasonTeamMismatch      = "TeamMismatch"
 	reasonScopesMissing     = "ScopesMissing"
 )
@@ -359,7 +358,7 @@ func create(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizar
 func connectionKind(installing bool) await.Kind {
 	k := await.Kind{
 		Noun:    "connection",
-		Refused: []string{reasonDuplicate, reasonTeamMismatch, reasonScopesMissing},
+		Refused: []string{reasonTeamMismatch, reasonScopesMissing},
 		Blocked: []string{reasonUnknownConnector, reasonConnectorNotReady, reasonNoTenant},
 	}
 	if !installing {

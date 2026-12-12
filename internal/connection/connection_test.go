@@ -237,10 +237,10 @@ func TestCreateInScriptWaitsForInstall(t *testing.T) {
 		if n < 3 {
 			return installRequired(n, conn)
 		}
-		return ready("False", reasonDuplicate, "acme-other has this workspace")
+		return ready("False", reasonTeamMismatch, "the app was installed in the workspace Beta")
 	})
 	err := create(t.Context(), &bytes.Buffer{}, c, nil, "acme", "", options{connector: "slack", wait: await.For(time.Second)})
-	want := "connection acme-slack cannot become ready: acme-other has this workspace. It stays: see why with `airo connection describe acme-slack`"
+	want := "connection acme-slack cannot become ready: the app was installed in the workspace Beta. It stays: see why with `airo connection describe acme-slack`"
 	if err == nil || err.Error() != want {
 		t.Fatalf("err = %v, want %q", err, want)
 	}
@@ -347,22 +347,22 @@ func TestInstallInScript(t *testing.T) {
 // A refusal of the last install doesn't end the wait for the new one. A
 // refusal that comes after does.
 func TestInstallAfterRefusal(t *testing.T) {
-	duplicate := func(message string, conn *unstructured.Unstructured) map[string]any {
-		s := ready("False", reasonDuplicate, message)
+	mismatch := func(message string, conn *unstructured.Unstructured) map[string]any {
+		s := ready("False", reasonTeamMismatch, message)
 		s["install"] = map[string]any{"url": "https://connect.example/connections/" + conn.GetName() + "/install"}
 		return s
 	}
 	c := operatorWith([]client.Object{existing("acme-slack")}, func(n int, conn *unstructured.Unstructured) map[string]any {
 		switch {
 		case n < 4:
-			return duplicate("acme-other has this workspace", conn)
+			return mismatch("the app was installed in the workspace Beta", conn)
 		case n < 6:
 			return installRequired(n, conn)
 		}
-		return duplicate("acme-third has this workspace", conn)
+		return mismatch("the app was installed in the workspace Gamma", conn)
 	})
 	err := install(t.Context(), &bytes.Buffer{}, c, nil, "acme-slack", await.For(time.Second))
-	want := "connection acme-slack cannot become ready: acme-third has this workspace. It stays: see why with `airo connection describe acme-slack`"
+	want := "connection acme-slack cannot become ready: the app was installed in the workspace Gamma. It stays: see why with `airo connection describe acme-slack`"
 	if err == nil || err.Error() != want {
 		t.Fatalf("err = %v, want %q", err, want)
 	}
