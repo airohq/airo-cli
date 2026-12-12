@@ -1269,6 +1269,7 @@ account is connected.
 ```sh
 airo connection create                        # open the creation wizard
 airo connection create --connector slack      # name it acme-slack, print the install link
+airo connection install acme-slack            # open its install link again, and wait
 airo connection list
 airo connection get acme-slack
 airo connection delete acme-slack
@@ -1322,11 +1323,24 @@ does.
 **The command waits for the install link**, which the cluster writes into
 the Connection's status. In a script it prints the link and ends, or with
 `--wait` waits until someone has installed the app. Open the link to
-finish; the same link reconnects the account later, such as after the
-app was removed from the workspace. A `cloudevents` Connection prints its
-webhook instead, and gets its token from a platform administrator. `airo
-connection get NAME` shows whether a Connection is ready, and `airo
-connection describe NAME` the reason and its events.
+finish. A `cloudevents` Connection prints its webhook instead, and gets
+its token from a platform administrator. `airo connection get NAME` shows
+whether a Connection is ready, and `airo connection describe NAME` the
+reason and its events.
+
+**`airo connection install NAME` opens the install link of a Connection
+that exists**, and waits until its account is connected. Use it to finish
+an install you left, to connect again after the app was removed from the
+account, or to try again after an install was refused. In a script it
+prints the link and ends, or with `--wait` waits. A connected Connection
+has nothing to install: the command shows its account.
+
+```text
+Connection acme-slack
+  install:   https://connect.example.com/connections/acme-slack/install
+  ✓ ready
+  account:   Acme
+```
 
 `airo connection` names the kind `connections.airohq.dev`, because another
 group serves a kind named Connection too.

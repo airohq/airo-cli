@@ -143,13 +143,15 @@ func TestNamesComplete(t *testing.T) {
 }
 
 // A command that creates or changes a resource with a Ready condition
-// waits for it with --wait and --timeout (DESIGN.md#flags). airo tunnel
+// waits for it with --wait and --timeout (DESIGN.md#flags), and so does
+// airo connection install, which starts what makes one ready. airo tunnel
 // create always waits, for the URLs it prints, and skill commands always
 // wait. delete has kubectl's --wait, for the resource to be gone.
 func TestCreatesHaveAWait(t *testing.T) {
 	waits := map[string]bool{
 		"airo agent create": true, "airo agent update": true,
-		"airo connection create": true, "airo trigger create": true,
+		"airo connection create": true, "airo connection install": true,
+		"airo trigger create": true,
 	}
 	var walk func(*cobra.Command)
 	walk = func(cmd *cobra.Command) {
@@ -235,6 +237,7 @@ func TestHelpNamesRequiredCapabilities(t *testing.T) {
 		"airo tunnel create":       "tunnels",
 		"airo connection":          "connections",
 		"airo connection create":   "connections",
+		"airo connection install":  "connections",
 		"airo trigger":             "agents, connections, triggers",
 		"airo trigger create":      "agents, connections, triggers",
 	}

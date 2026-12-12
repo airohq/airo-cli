@@ -295,3 +295,113 @@ func TestCreateShowsClusterTextSafely(t *testing.T) {
 		t.Errorf("offered to open a file: link; prompts %q", &prompts)
 	}
 }
+
+// existing is a Connection that is in the cluster already.
+func existing(name string) *unstructured.Unstructured {
+	return build("acme", name, options{connector: "slack"})
+}
+
+// On a terminal, install opens the link and waits until the account is
+// connected.
+func TestInstall(t *testing.T) {
+	c := operatorWith([]client.Object{existing("acme-slack")}, func(n int, conn *unstructured.Unstructured) map[string]any {
+		if n < 3 {
+			return installRequired(n, conn)
+		}
+		s := ready("True", "Installed", "connected")
+		s["account"] = map[string]any{"id": "T1", "name": "Acme"}
+		return s
+	})
+	var opened string
+	openBrowser = func(url string) { opened = url }
+	defer func() { openBrowser = func(string) {} }()
+	var out, prompts bytes.Buffer
+	w := wizard.Plain(t.Context(), strings.NewReader(""), &prompts)
+	if err := install(t.Context(), &out, c, w, "acme-slack", await.Unset(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if opened != "https://connect.example/connections/acme-slack/install" {
+		t.Errorf("opened %q", opened)
+	}
+	want := "Connection acme-slack\n  install:   https://connect.example/connections/acme-slack/install\n  ✓ ready\n  account:   Acme\n"
+	if out.String() != want {
+		t.Errorf("output %q, want %q", &out, want)
+	}
+}
+
+// A script gets the link, and nothing is opened.
+func TestInstallInScript(t *testing.T) {
+	c := operatorWith([]client.Object{existing("acme-slack")}, installRequired)
+	openBrowser = func(string) { t.Error("a script opened the browser") }
+	defer func() { openBrowser = func(string) {} }()
+	var out bytes.Buffer
+	if err := install(t.Context(), &out, c, nil, "acme-slack", await.Unset(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	want := "Connection acme-slack\n  install:   https://connect.example/connections/acme-slack/install\n"
+	if out.String() != want {
+		t.Errorf("output %q, want %q", &out, want)
+	}
+}
+
+// A refusal of the last install doesn't end the wait for the new one. A
+// refusal that comes after does.
+func TestInstallAfterRefusal(t *testing.T) {
+	duplicate := func(message string, conn *unstructured.Unstructured) map[string]any {
+		s := ready("False", reasonDuplicate, message)
+		s["install"] = map[string]any{"url": "https://connect.example/connections/" + conn.GetName() + "/install"}
+		return s
+	}
+	c := operatorWith([]client.Object{existing("acme-slack")}, func(n int, conn *unstructured.Unstructured) map[string]any {
+		switch {
+		case n < 4:
+			return duplicate("acme-other has this workspace", conn)
+		case n < 6:
+			return installRequired(n, conn)
+		}
+		return duplicate("acme-third has this workspace", conn)
+	})
+	err := install(t.Context(), &bytes.Buffer{}, c, nil, "acme-slack", await.For(time.Second))
+	want := "connection acme-slack cannot become ready: acme-third has this workspace. It stays: see why with `airo connection describe acme-slack`"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %q", err, want)
+	}
+}
+
+// A connected Connection has nothing to install, and one that is not in
+// the cluster says so.
+func TestInstallNothingToDo(t *testing.T) {
+	c := operatorWith([]client.Object{existing("acme-slack")}, func(int, *unstructured.Unstructured) map[string]any {
+		s := ready("True", "Installed", "connected")
+		s["account"] = map[string]any{"id": "T1", "name": "Acme"}
+		return s
+	})
+	openBrowser = func(string) { t.Error("opened the browser for a connected Connection") }
+	defer func() { openBrowser = func(string) {} }()
+	var out, prompts bytes.Buffer
+	w := wizard.Plain(t.Context(), strings.NewReader(""), &prompts)
+	if err := install(t.Context(), &out, c, w, "acme-slack", await.Unset(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Connection acme-slack\n  ✓ ready\n  account:   Acme\n"; out.String() != want {
+		t.Errorf("output %q, want %q", &out, want)
+	}
+	err := install(t.Context(), &out, c, nil, "acme-none", await.Unset(time.Second))
+	if err == nil || !strings.Contains(err.Error(), "connection acme-none not found") {
+		t.Errorf("err = %v, want not found", err)
+	}
+}
+
+// A Connection without an install link, such as one that takes a webhook,
+// says why.
+func TestInstallWithoutLink(t *testing.T) {
+	c := operatorWith([]client.Object{existing("acme-ci")}, func(int, *unstructured.Unstructured) map[string]any {
+		s := ready("False", "InstallRequired", "the token Secret is missing")
+		s["webhook"] = map[string]any{"url": "https://connect.example/hooks/acme-ci"}
+		return s
+	})
+	err := install(t.Context(), &bytes.Buffer{}, c, nil, "acme-ci", await.Unset(time.Second))
+	if err == nil || !strings.Contains(err.Error(), "connection acme-ci has no install link: the token Secret is missing") {
+		t.Errorf("err = %v", err)
+	}
+}

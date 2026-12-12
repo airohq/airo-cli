@@ -3,6 +3,7 @@
 package connection
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -75,16 +76,18 @@ func NewCommand(flags *genericclioptions.ConfigFlags, tenant func() string) *cob
 		Long:    "Create, list, inspect, edit or delete the tenant's Connections. A Connection is one account in an external system, such as a Slack workspace, that every project of the tenant can use, as Triggers do.",
 		Example: `  airo connection create
   airo connection create --connector slack
+  airo connection install acme-slack
   airo connection list
   airo connection get acme-slack`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
 	create := newCreateCommand(flags, tenant)
-	ui.Require(needsConnections, cmd, create)
+	install := newInstallCommand(flags, tenant)
+	ui.Require(needsConnections, cmd, create, install)
 	generic.Own(cmd, connectionGVK.GroupKind())
 	generic.AddBasic(cmd, generic.Commands(flags, resource)...)
-	ui.AddCommandGroup(cmd, "connection", "Connection Commands", create)
+	ui.AddCommandGroup(cmd, "connection", "Connection Commands", create, install)
 	return cmd
 }
 
@@ -109,7 +112,7 @@ platform adds: list them with airo connector list.
 On a terminal, airo asks for what the flags leave out: the connector and
 the name. It then offers to open the install link in your browser and waits
 until the account is connected. Ctrl-C stops the wait; the Connection stays,
-and its install link works later too. A script with --wait waits too, until
+and airo connection install NAME opens its link later. A script with --wait waits too, until
 someone opens the link it prints.
 
 A Connection's name starts with the tenant's name, and NAME defaults to
@@ -152,6 +155,108 @@ command prints the install link and ends.`,
 	dry = dryrun.AddFlags(cmd)
 	o.wait = await.AddFlags(cmd)
 	return cmd
+}
+
+func newInstallCommand(flags *genericclioptions.ConfigFlags, tenant func() string) *cobra.Command {
+	var wait *await.Options
+	cmd := &cobra.Command{
+		Use:   "install NAME",
+		Short: "Open a Connection's install link, to connect its account",
+		Long: `Install opens the install link of a Connection that exists, and waits
+until its account is connected.
+
+Use it to finish an install you left, to connect again after the app was
+removed from the account, or to try again after an install was refused.
+
+On a terminal, airo opens the link in your browser and waits. Ctrl-C stops
+the wait; the link works later too. A script gets the link printed, and
+with --wait waits until someone has opened it and connected the account.
+
+A Connection that is connected already has nothing to install: the command
+says which account it has.`,
+		Example: `  airo connection install acme-slack
+  airo connection install acme-slack --wait --timeout 10m`,
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: generic.FirstArg(Complete(flags, tenant)),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := flags.ToRESTConfig()
+			if err != nil {
+				return err
+			}
+			c, err := client.New(cfg, client.Options{})
+			if err != nil {
+				return err
+			}
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			return install(ctx, cmd.OutOrStdout(), c, wizard.WithHeader(cmd, ""), args[0], wait)
+		},
+	}
+	wait = await.AddFlags(cmd)
+	return cmd
+}
+
+// install opens the install link of the Connection named name, and waits
+// until its account is connected. w is nil in a script, which gets the
+// link printed.
+func install(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizard, name string, wait *await.Options) error {
+	conn := &unstructured.Unstructured{}
+	conn.SetGroupVersionKind(connectionGVK)
+	if err := c.Get(ctx, client.ObjectKey{Name: name}, conn); err != nil {
+		if apierrors.IsNotFound(err) {
+			return fmt.Errorf("connection %s not found: list the tenant's with `airo connection list`", name)
+		}
+		return fmt.Errorf("read connection %s: %w", name, err)
+	}
+	s := statusOf(conn)
+	if !s.seen {
+		var err error
+		if s, err = waitStatus(ctx, c, conn); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(out, "Connection %s\n", name)
+	printStatus(out, s)
+	switch {
+	case s.ready:
+		return nil
+	case s.reason == reasonConnectorNotReady:
+		return fmt.Errorf("connection %s cannot be installed yet: %s", name, s.message)
+	case !ui.WebPage(s.installURL):
+		return fmt.Errorf("connection %s has no install link: %s. See why with `airo connection describe %[1]s`", name, cmp.Or(s.message, s.reason, "the cluster gave none"))
+	}
+	if w != nil {
+		openBrowser(s.installURL)
+	}
+	if err := wait.Wait(ctx, out, c, w, installKind(w != nil, s), conn); err != nil {
+		return err
+	}
+	if s := statusOf(conn); s.ready && s.account != "" {
+		fmt.Fprintf(out, "  account:   %s\n", s.account)
+	}
+	return nil
+}
+
+// installKind is connectionKind for an install of a Connection that
+// exists. Its last install may have been refused, and that state stays
+// until the new install ends. So a refusal that was there at the start
+// doesn't end the wait: only one that came after does.
+func installKind(installing bool, start status) await.Kind {
+	k := connectionKind(installing)
+	plain := k
+	changed := false
+	k.State = func(_ context.Context, _ client.Client, obj *unstructured.Unstructured) await.State {
+		st := plain.ReadyState(obj)
+		now := statusOf(obj)
+		if now.reason != start.reason || now.message != start.message {
+			changed = true
+		}
+		if st.Refused && !changed {
+			st.Refused, st.Why = false, "waiting for the install"
+		}
+		return st
+	}
+	return k
 }
 
 // checkName refuses a name the platform would refuse, before anything is

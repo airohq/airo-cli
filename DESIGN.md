@@ -231,7 +231,8 @@ tunnel 3000` serves a local port. A bare `airo agent` shows its resource command
   URL. `list`, `get` and `describe` show the rest.
 - **`--wait` waits until the resources are ready**, on every command that
   creates or changes a kind with a Ready condition, with `--timeout`
-  (default 5m). Ready is the condition True for the resource's current
+  (default 5m). A command that starts what makes a resource ready has it
+  too, such as `airo connection install`. Ready is the condition True for the resource's current
   generation, as `kubectl wait --for=condition=Ready` reads it, so one
   package, `internal/await`, serves every kind. A command waits for the
   resources of its own kind only, not for others it writes. A kind lists
