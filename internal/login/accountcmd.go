@@ -111,6 +111,7 @@ func switchAccount(out io.Writer, access clientcmd.ConfigAccess, store previousS
 	if err := clientcmd.ModifyConfig(access, *cfg, true); err != nil {
 		return err
 	}
+	AfterSwitch(name)
 	if err := rememberPrevious(store, "account", current, target); err != nil {
 		return err
 	}
@@ -185,10 +186,13 @@ func logout(out io.Writer, access clientcmd.ConfigAccess, account string) error 
 	if err := clientcmd.ModifyConfig(access, *cfg, true); err != nil {
 		return err
 	}
+	AfterSwitch(cfg.CurrentContext)
 	if path, err := o.cachePath(); err == nil {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("removed account %s, but not its tokens in %s: %w", account, path, err)
 		}
+		// The cache's lock (lock.go).
+		_ = os.Remove(path + ".lock")
 	}
 	fmt.Fprintf(out, "Removed account %s\n", account)
 	if next != "" {

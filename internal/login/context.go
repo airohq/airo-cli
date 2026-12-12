@@ -287,6 +287,7 @@ func switchContext(out io.Writer, access clientcmd.ConfigAccess, store previousS
 	if err := clientcmd.ModifyConfig(access, *cfg, true); err != nil {
 		return err
 	}
+	AfterSwitch(target)
 	// Only a sign-in is remembered, because "-" switches to nothing else.
 	if _, err := oidcOf(cfg, previous); err == nil {
 		if err := store.put(previous); err != nil {

@@ -33,6 +33,10 @@ type oidc struct {
 type tokens struct {
 	IDToken      string `json:"id_token"`
 	RefreshToken string `json:"refresh_token,omitempty"`
+	// Access holds the access tokens for other APIs than the Kubernetes
+	// API, each under its audience and scopes (access.go). A new sign-in
+	// with airo login starts without any.
+	Access map[string]accessToken `json:"access_tokens,omitempty"`
 }
 
 // expirySkew is how long before its expiry a token counts as expired, so a
@@ -54,6 +58,17 @@ func (o oidc) token(ctx context.Context, prompt io.Writer) (string, time.Time, e
 	if exp, err := expiry(cached.IDToken); err == nil && time.Until(exp) > expirySkew {
 		return cached.IDToken, exp, nil
 	}
+	// One process refreshes at a time (lock.go), and the others read what
+	// it saved.
+	unlock, err := lockFile(ctx, path)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	defer unlock()
+	cached = load(path)
+	if exp, err := expiry(cached.IDToken); err == nil && time.Until(exp) > expirySkew {
+		return cached.IDToken, exp, nil
+	}
 	token, exp, err := o.authenticate(ctx, prompt, cached.RefreshToken)
 	if err != nil {
 		return "", time.Time{}, err
@@ -61,6 +76,7 @@ func (o oidc) token(ctx context.Context, prompt io.Writer) (string, time.Time, e
 	if err := o.sameAccount(token.IDToken, cached.IDToken); err != nil {
 		return "", time.Time{}, err
 	}
+	token.Access = cached.Access
 	return token.IDToken, exp, save(path, token)
 }
 
@@ -213,7 +229,21 @@ func save(path string, t tokens) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o600)
+	// Written whole and then renamed, so a process that reads the cache
+	// without the lock never sees half a file.
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // expiry reads the exp claim of a JWT. It does not check the signature: the

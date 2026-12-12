@@ -158,10 +158,15 @@ func (s *Selection) Resolve(cmd *cobra.Command, args []string, flags *genericcli
 		return nil
 	}
 	// These nouns print usage without contacting the platform.
-	if cmd == top && (top.Name() == "agent" || top.Name() == "session" || top.Name() == "connection" || top.Name() == "trigger") {
+	if cmd == top && (top.Name() == "agent" || top.Name() == "session" || top.Name() == "connection" || top.Name() == "trigger" || top.Name() == "mcp") {
 		return nil
 	}
 	if cmd.CommandPath() == "airo agent skill search" || cmd.CommandPath() == "airo agent skill" {
+		return nil
+	}
+	// A local agent runs the helper at every connection, with its own
+	// --context: it reads the kubeconfig and asks the cluster nothing.
+	if cmd.CommandPath() == "airo mcp headers" {
 		return nil
 	}
 	if cmd == cmd.Root() && len(args) <= 1 {

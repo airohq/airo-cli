@@ -78,6 +78,13 @@ func TestHelpAndGlobalOptions(t *testing.T) {
 			[]string{"Basic Commands:", "  delete ", "  list "},
 			[]string{"Available Commands:"},
 		},
+		// The helper the local agent runs is not in the help.
+		{
+			[]string{"mcp", "-h"},
+			[]string{"Required capabilities: agents, connections, mcp", "Basic Commands:", "  delete ", "  list ",
+				"MCP Commands:", "  create ", "Local Agent Commands:", "  install ", "  login ", "  logout ", "  uninstall "},
+			[]string{"Available Commands:", "headers"},
+		},
 		// A noun that is not a kind has no basic verbs.
 		{
 			[]string{"session", "-h"},
@@ -150,6 +157,7 @@ func TestCreatesHaveAWait(t *testing.T) {
 	waits := map[string]bool{
 		"airo agent create": true, "airo agent update": true,
 		"airo connection create": true, "airo trigger create": true,
+		"airo mcp create": true,
 	}
 	var walk func(*cobra.Command)
 	walk = func(cmd *cobra.Command) {
@@ -180,6 +188,7 @@ func TestWritesHaveADryRun(t *testing.T) {
 		"airo tenant delete": true, "airo tunnel delete": true,
 		"airo connection create": true, "airo connection delete": true,
 		"airo trigger create": true, "airo trigger delete": true,
+		"airo mcp create": true, "airo mcp delete": true,
 		"airo": true, // for airo KIND delete NAME
 	}
 	var walk func(*cobra.Command)
@@ -237,6 +246,11 @@ func TestHelpNamesRequiredCapabilities(t *testing.T) {
 		"airo connection create":   "connections",
 		"airo trigger":             "agents, connections, triggers",
 		"airo trigger create":      "agents, connections, triggers",
+		"airo mcp":                 "agents, connections, mcp",
+		"airo mcp create":          "agents, connections, mcp",
+		"airo mcp install":         "agents, connections, mcp",
+		"airo mcp login":           "agents, connections, mcp",
+		"airo mcp logout":          "agents, connections, mcp",
 	}
 	var walk func(*cobra.Command)
 	walk = func(cmd *cobra.Command) {

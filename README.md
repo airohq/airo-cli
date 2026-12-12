@@ -4,7 +4,7 @@
 > **Early alpha.** Commands and flags may change.
 
 `airo` is the command-line tool of the Airo platform: sign in, switch between tenants and projects, talk to an
-agent, see your sessions, manage the resources of your project, and give a local port a URL.
+agent, see your sessions, manage the resources of your project, install a project's MCPs into Claude Code, and give a local port a URL.
 Each command reads and writes Kubernetes resources as you, so everything it
 does to a resource can also be done with `kubectl`, and you do not need
 `kubectl` to use it.
@@ -404,7 +404,7 @@ server-side apply with the field manager `airo`.
 
 **Every command that creates or changes resources takes `--dry-run`**, as
 kubectl's do: `agent create`, `agent update`, `agent serve`, `agent skill
-add`, `upgrade` and `remove`, `project create`, `connection create`, `trigger create`, `tunnel` and `tunnel
+add`, `upgrade` and `remove`, `project create`, `connection create`, `trigger create`, `mcp create`, `tunnel` and `tunnel
 create`. Add `-o yaml` or `-o json` to see the resources themselves, as the
 command would send them, in the order it would create them. It is a way to
 learn what a command means in Kubernetes terms:
@@ -439,7 +439,7 @@ the cluster, so it is shown as airo would send it.
 **`--wait` waits until the resources a command made are ready**, as `kubectl
 wait --for=condition=Ready` does: until each one's Ready condition is True
 for its current generation. `airo agent create`, `airo agent update`, `airo
-connection create` and `airo trigger create` take it.
+connection create`, `airo trigger create` and `airo mcp create` take it.
 
 ```sh
 airo trigger create --connection acme-slack --agent assistant --on mention --wait
@@ -1403,6 +1403,90 @@ go in a file for `airo apply -f`.
 trigger list` shows whether each is ready, and `airo trigger describe NAME`
 why not, such as a Connection that is not installed yet or a filter that
 does not compile. A Trigger is ready once what it waits for is.
+
+## MCP
+
+Required capabilities: agents, connections, mcp
+
+**`airo mcp` lets the agent on your machine use the tools of a Connection's
+service as you.** An MCP in a project says which tools of one of the
+tenant's Connections may be used, such as reading GitHub issues. `airo mcp
+install` adds it to Claude Code, and each call then goes through the
+tenant's gateway with your own account at the service.
+
+```sh
+airo mcp create github-issues --connection acme-github --tools list_issues,get_issue
+airo mcp list
+airo mcp install github-issues     # links your account the first time, then adds it to Claude Code
+airo mcp uninstall github-issues
+```
+
+```console
+$ airo mcp list
+NAME            CONNECTION    TOOLS   READY   ACCOUNT      INSTALLED
+github-issues   acme-github   2       True    not linked   no
+
+$ airo mcp install github-issues
+Linking your github account for mcp github-issues.
+Open https://login.example.com/connect?ticket=…
+and approve the link in the browser.
+Linked.
+Added "github-issues" to Claude Code.
+```
+
+| Command | What it does |
+| --- | --- |
+| `airo mcp create [NAME]` | Creates the MCP in the project. On a terminal it asks for a missing name or connection |
+| `airo mcp list` | Lists the project's MCPs, with what the table below explains. `-o`, `-A` or another flag of the list prints the cluster's objects instead |
+| `airo mcp get NAME`, `describe NAME`, `edit NAME`, `delete NAME` | As for every kind. `delete` also removes the MCP from Claude Code when airo installed it |
+| `airo mcp login NAME` | Links your account at the MCP's service. The browser opens, and you approve at the service. An account that is linked already stays as it is |
+| `airo mcp logout NAME` | Removes the link to your account at the MCP's service |
+| `airo mcp install NAME` | Checks that the MCP is ready, links your account if it is not linked, and adds the MCP to Claude Code for your user, under the MCP's name |
+| `airo mcp uninstall NAME` | Removes the MCP from Claude Code. The MCP stays in the project, and your account stays linked |
+
+| Argument or flag of `create` | Default | Meaning |
+| --- | --- | --- |
+| `NAME` | asked on a terminal | The MCP's name, which is also its name in Claude Code |
+| `--connection` | the tenant's only one | The tenant's Connection whose tools to allow (`spec.connection`) |
+| `--tools` | every tool | The tools to allow, separated by commas (`spec.tools`) |
+
+| Column of `list` | Meaning |
+| --- | --- |
+| `TOOLS` | How many tools the MCP allows, or `all` |
+| `READY` | `True` when the MCP has an address and its Ready condition is True. `airo mcp describe NAME` shows why not |
+| `ACCOUNT` | `linked` or `not linked`: whether your account at the MCP's service is linked. `unknown` when the MCP is not ready or the identity provider did not answer |
+| `INSTALLED` | `yes` when airo added the MCP to Claude Code on this machine, for the current account and tenant |
+
+**Linking is once for each person and service.** A second MCP of the same
+service is already linked, and `airo mcp logout` removes the link for all
+of them. The platform's identity provider keeps your token for the service.
+It is not stored on your machine. During the link the browser returns to
+`http://127.0.0.1:8976/callback`, so that port must be free.
+
+**Claude Code gets no token to keep.** The entry that `airo mcp install`
+adds holds the MCP's address and a command, `airo mcp headers`, which
+Claude Code runs each time it connects. The command prints your current
+access token as a header. It reads the token from airo's cache and asks the
+identity provider only when the token is about to expire. It never opens a
+browser: when the sign-in has ended, the MCP fails to connect until you run
+`airo login`. The entry names the path of the `airo` that installed it, so
+install again after moving the binary.
+
+**A sign-in from before MCPs existed cannot fetch these tokens.** `airo mcp`
+then says so: run `airo login` once more.
+
+**The installed MCPs follow the active account and tenant.** `airo login`,
+`airo account`, `airo tenant` and `airo logout` remove from Claude Code the
+entries airo added for another account or tenant, and add those you
+installed for the new one. Switching the project changes nothing. airo
+changes only the entries it added, which it records in `airo/mcp.json` in
+your configuration directory (`~/.config` on Linux, `~/Library/Application
+Support` on macOS). An MCP server of your own under the same name stays,
+and `airo mcp install` then asks you to remove it first.
+
+**Without Claude Code on the machine, `airo mcp install` prints the
+entry**, as JSON, for you to add to another agent that can run a command
+for its headers. airo then records nothing and updates nothing on a switch.
 
 ## Develop
 

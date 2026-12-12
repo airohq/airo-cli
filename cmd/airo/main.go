@@ -16,6 +16,7 @@ import (
 	"github.com/airohq/airo-cli/internal/connection"
 	"github.com/airohq/airo-cli/internal/generic"
 	"github.com/airohq/airo-cli/internal/login"
+	"github.com/airohq/airo-cli/internal/mcp"
 	"github.com/airohq/airo-cli/internal/session"
 	"github.com/airohq/airo-cli/internal/trigger"
 	"github.com/airohq/airo-cli/internal/tunnel"
@@ -26,6 +27,8 @@ import (
 var version string
 
 func main() {
+	// Here and not in build, so that a test's switch touches no agent.
+	mcp.Follow(os.Stderr)
 	if err := newRootFor(os.Args[1:]).Execute(); err != nil {
 		ui.PrintError(os.Stderr, err)
 		os.Exit(1)
@@ -91,6 +94,7 @@ supports list, get, describe, edit and delete.`,
 	addGroup("resource", "Resource Commands",
 		agent.NewCommand(flags),
 		connection.NewCommand(flags, func() string { return selection.Tenant }),
+		mcp.NewCommand(flags, func() string { return selection.Tenant }),
 		trigger.NewCommand(flags, func() string { return selection.Tenant }),
 		tunnel.NewCommand(flags),
 	)
