@@ -111,6 +111,12 @@ func (k Kind) stateOf(ctx context.Context, c client.Client, obj *unstructured.Un
 	if k.State != nil {
 		return k.State(ctx, c, obj)
 	}
+	return k.ReadyState(obj)
+}
+
+// ReadyState reads a resource's state from its Ready condition, for a
+// State that changes only part of it.
+func (k Kind) ReadyState(obj *unstructured.Unstructured) State {
 	r := condition.ReadyOf(obj)
 	s := State{Seen: r.Seen && r.Reason != "", Why: r.Message}
 	if s.Why == "" {
