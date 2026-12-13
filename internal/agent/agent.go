@@ -84,7 +84,7 @@ func NewCommand(flags *genericclioptions.ConfigFlags) *cobra.Command {
 	ui.Require(needsLocalAgents, serve, connect)
 	generic.Own(cmd, agentGVK.GroupKind())
 	generic.AddBasic(cmd, generic.Commands(flags, cmd.Name())...)
-	ui.AddCommandGroup(cmd, "agent", "Agent Commands", create, update, newSkillCommand(flags))
+	ui.AddCommandGroup(cmd, "agent", "Agent Commands", create, update, newSkillCommand(flags), newMCPCommand(flags))
 	ui.AddCommandGroup(cmd, "local", "Local Run Commands", serve, connect)
 	return cmd
 }

@@ -184,6 +184,7 @@ func TestWritesHaveADryRun(t *testing.T) {
 	writes := map[string]bool{
 		"airo agent create": true, "airo agent update": true, "airo agent serve": true,
 		"airo agent skill add": true, "airo agent skill upgrade": true, "airo agent skill remove": true,
+		"airo agent mcp add": true, "airo agent mcp remove": true,
 		"airo project create": true, "airo tunnel": true, "airo tunnel create": true,
 		"airo create": true, "airo agent delete": true, "airo project delete": true,
 		"airo tenant delete": true, "airo tunnel delete": true,
@@ -234,6 +235,9 @@ func TestHelpNamesRequiredCapabilities(t *testing.T) {
 		"airo agent skill add":     "agents",
 		"airo agent skill upgrade": "agents",
 		"airo agent skill remove":  "agents",
+		"airo agent mcp list":      "agents, connections, mcp",
+		"airo agent mcp add":       "agents, connections, mcp",
+		"airo agent mcp remove":    "agents, connections, mcp",
 		"airo agent serve":         "agents, tunnels, local-agents",
 		"airo agent connect":       "agents, tunnels, local-agents",
 		"airo chat":                "agents",

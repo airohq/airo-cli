@@ -9,6 +9,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/airohq/airo-cli/internal/generic"
+	"github.com/airohq/airo-cli/internal/mcp"
 )
 
 // completeNames lists the names of k in the selected project, for a shell
@@ -46,6 +47,17 @@ func completeSkills(flags *genericclioptions.ConfigFlags) cobra.CompletionFunc {
 // skillChoices lists the skills of the Agent name, or of the project's only
 // Agent when name is empty, that start with prefix.
 func skillChoices(ctx context.Context, c client.Client, ns, name, prefix string) []string {
+	var skills []string
+	for _, entry := range partsOf(ctx, c, ns, name, "skills") {
+		skills = append(skills, entryName(entry))
+	}
+	return generic.WithPrefix(skills, prefix)
+}
+
+// partsOf returns a list of the Agent name's own template, or of the
+// project's only Agent when name is empty. A completion reads it, so an
+// error is no entries.
+func partsOf(ctx context.Context, c client.Client, ns, name, field string) []any {
 	if name == "" {
 		names, err := agentNames(ctx, c, ns)
 		if err != nil || len(names) != 1 {
@@ -57,15 +69,42 @@ func skillChoices(ctx context.Context, c client.Client, ns, name, prefix string)
 	if err != nil {
 		return nil
 	}
-	entries, err := inlineSkills(a)
+	entries, err := inlineList(a, field)
 	if err != nil {
 		return nil
 	}
-	var skills []string
-	for _, entry := range entries {
-		skills = append(skills, entryName(entry))
+	return entries
+}
+
+// completeUsedMCPs completes an MCP the Agent uses, as completeSkills does
+// a skill.
+func completeUsedMCPs(flags *genericclioptions.ConfigFlags) cobra.CompletionFunc {
+	return func(cmd *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
+		if len(args) > 0 || !generic.PrepareCompletion(flags) {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		c, ns, err := connect(flags)
+		if err != nil {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), generic.CompletionTimeout)
+		defer cancel()
+		name, _ := cmd.Flags().GetString("agent")
+		used := usedMCPs(partsOf(ctx, c, ns, name, "tools"))
+		return generic.WithPrefix(used, toComplete), cobra.ShellCompDirectiveNoFileComp
 	}
-	return generic.WithPrefix(skills, prefix)
+}
+
+// completeProjectMCPs completes the one MCP that add takes, from the
+// project's MCPs.
+func completeProjectMCPs(flags *genericclioptions.ConfigFlags) cobra.CompletionFunc {
+	list := mcp.Complete(flags)
+	return func(_ *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
+		if len(args) > 0 {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		return list(toComplete), cobra.ShellCompDirectiveNoFileComp
+	}
 }
 
 // completeAgentRefs completes the flags that name what an Agent refers to.
