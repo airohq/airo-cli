@@ -25,6 +25,7 @@ import (
 	"github.com/airohq/airo-cli/internal/choice"
 	"github.com/airohq/airo-cli/internal/dryrun"
 	"github.com/airohq/airo-cli/internal/generic"
+	"github.com/airohq/airo-cli/internal/mcp"
 	"github.com/airohq/airo-cli/internal/skill"
 	"github.com/airohq/airo-cli/internal/ui"
 	"github.com/airohq/airo-cli/internal/wizard"
@@ -97,6 +98,7 @@ type options struct {
 	harness     string
 	local       bool
 	skills      []string
+	mcps        []string
 }
 
 func newCreateCommand(flags *genericclioptions.ConfigFlags) *cobra.Command {
@@ -121,12 +123,19 @@ A script uses the project's only choice or its default when a flag is omitted.
 its commit, and an image tag to its digest, because the Agent holds only
 immutable versions. Change the skills later with airo agent skill.
 
-Tools and the other fields of an Agent go in a file, for airo apply -f.`,
+--mcp gives the agent the tools of an MCP of the project, and may be
+repeated. The agent calls them as the connector's app, such as a GitHub
+App, not as a person. airo mcp list shows the project's MCPs. Change the
+MCPs later with airo agent edit NAME.
+
+Other tools and the other fields of an Agent go in a file, for
+airo apply -f.`,
 		Example: `  airo agent create reviewer --prompt "You review pull requests."
   airo agent create laptop --local --prompt "You are a coding assistant."
   airo agent create reviewer --prompt-file prompt.md --model sonnet-5.5 --harness claude
   airo agent create reviewer --prompt-file prompt.md \
-    --skill https://github.com/anthropics/skills/tree/main/skills/pdf`,
+    --skill https://github.com/anthropics/skills/tree/main/skills/pdf
+  airo agent create triager --prompt "You triage issues." --mcp github-issues`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ns, _, err := flags.ToRawKubeConfigLoader().Namespace()
@@ -149,6 +158,9 @@ Tools and the other fields of an Agent go in a file, for airo apply -f.`,
 				if _, err := skill.Parse(arg); err != nil {
 					return err
 				}
+			}
+			if _, err := mcpNames(o.mcps); err != nil {
+				return err
 			}
 			cfg, err := flags.ToRESTConfig()
 			if err != nil {
@@ -177,6 +189,8 @@ Tools and the other fields of an Agent go in a file, for airo apply -f.`,
 	cmd.MarkFlagsMutuallyExclusive("local", "harness")
 	cmd.MarkFlagsMutuallyExclusive("prompt", "prompt-file")
 	cmd.Flags().StringArrayVar(&o.skills, "skill", nil, "a skill's source, such as https://github.com/OWNER/REPO/tree/main/PATH; repeat for more")
+	cmd.Flags().StringArrayVar(&o.mcps, "mcp", nil, needsMCPs.Flag("an MCP of the project whose tools the agent may use, as the connector's app; repeat for more"))
+	generic.CompleteFlag(cmd, "mcp", mcp.Complete(flags))
 	completeAgentRefs(cmd, flags)
 	dry = dryrun.AddFlags(cmd)
 	wait = await.AddFlags(cmd)
@@ -206,6 +220,11 @@ func readPrompt(in io.Reader, path string) (string, error) {
 // create resolves the flags against the project, creates the Agent and
 // waits until it is ready as wait says.
 func create(ctx context.Context, out io.Writer, c client.Client, ns, name string, o options, w *wizard.Wizard, wait *await.Options) error {
+	// An MCP the project lacks fails before anything is asked.
+	mcps, err := namedMCPs(ctx, c, ns, o.mcps)
+	if err != nil {
+		return err
+	}
 	if w != nil && strings.TrimSpace(o.prompt) == "" {
 		var err error
 		if o.prompt, err = w.Required("Instructions"); err != nil {
@@ -259,9 +278,17 @@ func create(ctx context.Context, out io.Writer, c client.Client, ns, name string
 		}
 		o.model = model.GetName()
 	}
+	if w != nil && len(o.mcps) == 0 {
+		if mcps, err = askMCPs(ctx, w, c, ns); err != nil {
+			return err
+		}
+	}
 
 	a := build(ns, name, o)
 	if err := setSkills(a, skills); err != nil {
+		return err
+	}
+	if err := setMCPs(a, mcps); err != nil {
 		return err
 	}
 	if err := c.Create(ctx, a); err != nil {
@@ -290,6 +317,7 @@ func create(ctx context.Context, out io.Writer, c client.Client, ns, name string
 	for _, p := range skills {
 		fmt.Fprintf(out, "  skill:    %s  %s\n", p.Name, p)
 	}
+	printMCPs(out, mcps)
 	return wait.Wait(ctx, out, c, w, agentKind, a)
 }
 

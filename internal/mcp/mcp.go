@@ -205,22 +205,7 @@ func run(flags *genericclioptions.ConfigFlags, do func(context.Context, *session
 
 // get reads the MCP name of the project.
 func (s *session) get(ctx context.Context, name string) (info, error) {
-	obj := &unstructured.Unstructured{}
-	obj.SetGroupVersionKind(mcpGVK)
-	err := s.c.Get(ctx, client.ObjectKey{Namespace: s.ns, Name: name}, obj)
-	switch {
-	case apierrors.IsNotFound(err):
-		return info{}, fmt.Errorf("project %s has no mcp %s: list them with `airo mcp list`", s.ns, name)
-	case meta.IsNoMatchError(err):
-		return info{}, notServed()
-	case err != nil:
-		return info{}, needsMCP.Explain(s.ns, "MCPs", fmt.Errorf("get mcp %s/%s: %w", s.ns, name, err))
-	}
-	return infoOf(obj), nil
-}
-
-func notServed() error {
-	return fmt.Errorf("the cluster does not serve %s: MCPs may be turned off, or this airo does not match the cluster, update it", resource)
+	return get(ctx, s.c, s.ns, name)
 }
 
 // linked returns the person's linked accounts at the service provider
@@ -402,15 +387,11 @@ A flag such as -o yaml or -A prints the cluster's objects instead.`
 
 // printList prints the project's MCPs.
 func printList(ctx context.Context, s *session) error {
-	items := &unstructured.UnstructuredList{}
-	items.SetGroupVersionKind(mcpGVK.GroupVersion().WithKind(mcpGVK.Kind + "List"))
-	if err := s.c.List(ctx, items, client.InNamespace(s.ns)); err != nil {
-		if meta.IsNoMatchError(err) {
-			return notServed()
-		}
-		return needsMCP.Explain(s.ns, "MCPs", fmt.Errorf("list the mcps of project %s: %w", s.ns, err))
+	items, err := list(ctx, s.c, s.ns)
+	if err != nil {
+		return err
 	}
-	if len(items.Items) == 0 {
+	if len(items) == 0 {
 		fmt.Fprintf(s.errOut, "No mcps found in project %s.\n", s.ns)
 		return nil
 	}
@@ -429,8 +410,8 @@ func printList(ctx context.Context, s *session) error {
 		st = &state{}
 	}
 	rows := [][]string{{"NAME", "CONNECTION", "TOOLS", "READY", "ACCOUNT", "INSTALLED"}}
-	for i := range items.Items {
-		m := infoOf(&items.Items[i])
+	for i := range items {
+		m := infoOf(&items[i])
 		tools := "all"
 		if len(m.tools) > 0 {
 			tools = strconv.Itoa(len(m.tools))
