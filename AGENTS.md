@@ -21,7 +21,7 @@ coding agents and people changing this repository; keep it short.
 | `internal/ui` | Terminal detection, colour roles and Markdown rendering shared by commands |
 | `internal/connection` | `airo connection`: the tenant's Connections to external accounts, and the create wizard. `connector.go` reads the cluster's Connectors and their presets |
 | `internal/trigger` | `airo trigger`: Triggers that send a Connection's events to an agent, and the create wizard |
-| `internal/mcp` | `airo mcp`: MCPs that allow a Connection's tools in a project, installing one into Claude Code, and `airo mcp headers`, the helper Claude Code runs. `agent.go` is the only code that calls `claude`, and `state.go` records what airo installed |
+| `internal/mcp` | `airo mcp`: MCPs that allow a Connection's tools in a project, installing one into Claude Code, and `airo mcp headers`, the helper Claude Code runs. `agent.go` is the only code that calls `claude`, `state.go` records what airo installed, and `api.go` holds what other packages get of an MCP |
 | `internal/myaccount` | Linking a person's account at an external service through the identity provider's API. The only package that knows which identity provider the platform uses ([DESIGN.md](DESIGN.md#apis)) |
 | `internal/choice` | Resolving a resource a command refers to: the flag's name, a picker, or the only one or the default |
 | `internal/condition` | Reading a resource's Ready condition and waiting for it |

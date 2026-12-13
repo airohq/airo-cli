@@ -670,6 +670,7 @@ airo agent create reviewer --prompt "You review pull requests."
 airo agent create reviewer --prompt-file prompt.md --model opus-5.5 --harness claude
 airo agent create reviewer --prompt-file prompt.md \
   --skill https://github.com/anthropics/skills/tree/main/skills/pdf
+airo agent create triager --prompt "You triage issues." --mcp github-issues
 airo agent list
 airo agent delete reviewer
 ```
@@ -692,6 +693,7 @@ Created agent my-project/reviewer
 | `--harness` | see below | The Harness that runs the agent (`spec.harnessRef.name`) |
 | `--local` | off | Create a durable Agent and its dedicated private relay in the project |
 | `--skill` | none | A skill's source, pinned to an immutable version (`spec.template.inline.skills`). Repeat for more. See [Skills](#skills) |
+| `--mcp` | none | An MCP of the project whose tools the agent may use (`spec.template.inline.tools`). Repeat for more. Required capabilities: connections, mcp. See [MCPs of an agent](#mcps-of-an-agent) |
 
 **The Harness and the ModelConfig exist in the project already.** The
 platform puts them there, and `airo` creates neither. The wizard lists
@@ -704,7 +706,9 @@ Passing `--harness` or `--model` supplies that choice directly.
 A harness that runs its own image (`byo`) lets you skip the model or choose
 one. The wizard then asks for skills, one at a time, until an empty answer.
 Each answer is a skill's source, or words to search for, as in the wizard
-of [`airo agent skill add`](#skills).
+of [`airo agent skill add`](#skills). In a project with MCPs it asks last
+whether the agent may use them, with no as the default, and shows them as a
+checklist with each MCP's Connection and tools.
 
 In scripts, supply a name and `--prompt` or `--prompt-file`. An omitted harness or required model uses the project's only
 choice or its annotated default (`airohq.dev/default-harness: "true"` or
@@ -732,7 +736,7 @@ EOF
 
 **An agent the cluster turns down stays in the project.** The command stops
 with the cluster's reason, such as a model its Harness cannot use. Delete the
-agent, or change it with `airo agent update`. Tools, an AgentTemplate
+agent, or change it with `airo agent update`. Other tools, an AgentTemplate
 (`spec.template.ref`) and the other fields of an Agent go in a file for
 `airo apply -f`, or change them with `airo agent edit NAME`.
 
@@ -766,8 +770,54 @@ The wizard offers the project's harnesses and models with the current one
 marked `(current)`. Instructions of several lines open in your editor
 (`KUBE_EDITOR` or `EDITOR`, as `airo agent edit` uses) when you choose to
 change them. A local agent's harness is its relay, so `update` leaves it.
-Skills change with [`airo agent skill`](#skills). Setting values the agent
-already has changes nothing, and says so.
+Skills change with [`airo agent skill`](#skills), and MCPs with `airo agent
+edit NAME`. Setting values the agent already has changes nothing, and says
+so.
+
+### MCPs of an agent
+
+Required capabilities: agents, connections, mcp
+
+**`--mcp NAME` gives the agent the tools of an [MCP](#mcp) of its project.**
+The agent calls them as the connector's app, such as a GitHub App, not as a
+person, and needs no credential of its own. Every agent of the project may
+use the project's MCPs.
+
+```sh
+airo mcp list
+airo agent create triager --prompt "You triage issues." --mcp github-issues --mcp slack
+```
+
+```text
+Created agent my-project/triager
+  harness:  claude (claude)
+  model:    sonnet-5.5
+  mcp:      github-issues  acme-github, tools: list_issues, get_issue
+  mcp:      slack  acme-slack, all tools
+```
+
+The platform keeps a server for each MCP under the MCP's name, and the
+Agent names it in its tools:
+
+```yaml
+spec:
+  template:
+    inline:
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: github-issues
+```
+
+| Case | What happens |
+| --- | --- |
+| The project has no MCP of that name | The command fails before it creates anything, and names `airo mcp list` |
+| The MCP is not ready | The agent is created, and a line marked `!` says why the MCP is not ready. The agent can use it once it is |
+| The same name twice | One entry |
+| No `--mcp` in a script | The agent gets no MCP |
+
+Change an agent's MCPs later with `airo agent edit NAME`.
 
 ### Skills
 
@@ -1426,7 +1476,9 @@ Required capabilities: agents, connections, mcp
 service as you.** An MCP in a project says which tools of one of the
 tenant's Connections may be used, such as reading GitHub issues. `airo mcp
 install` adds it to Claude Code, and each call then goes through the
-tenant's gateway with your own account at the service.
+tenant's gateway with your own account at the service. An agent of the
+project uses an MCP as the connector's app instead: see [MCPs of an
+agent](#mcps-of-an-agent).
 
 ```sh
 airo mcp create github-issues --connection acme-github --tools list_issues,get_issue
