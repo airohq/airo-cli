@@ -24,6 +24,29 @@ type Info struct {
 	// ReplyModes are the places a reply can go, such as thread and channel,
 	// with the default first. Empty for a connector that can't reply.
 	ReplyModes []string
+	// Tools are the tools the service's MCP endpoint offers the
+	// connector's app in the account, by name. ToolsListed says whether
+	// the cluster has listed them: a connector without an MCP endpoint, or
+	// a Connection that is not ready, has no list. A person who calls the
+	// endpoint as themselves may have tools the list lacks.
+	Tools       []Tool
+	ToolsListed bool
+}
+
+// Tool is one tool of a service's MCP endpoint.
+type Tool struct {
+	Name, Description string
+}
+
+// Find returns the Connection name, for a command that goes on without it:
+// ok is false when the cluster has none of that name or does not show it.
+func Find(ctx context.Context, c client.Client, name string) (i Info, ok bool) {
+	conn := &unstructured.Unstructured{}
+	conn.SetGroupVersionKind(connectionGVK)
+	if err := c.Get(ctx, client.ObjectKey{Name: name}, conn); err != nil {
+		return Info{}, false
+	}
+	return infoOf(conn), true
 }
 
 var connections = choice.Kind{
@@ -80,6 +103,17 @@ func infoOf(conn *unstructured.Unstructured) Info {
 		if m != def {
 			i.ReplyModes = append(i.ReplyModes, m)
 		}
+	}
+	_, i.ToolsListed, _ = unstructured.NestedMap(conn.Object, "status", "mcp")
+	tools, _, _ := unstructured.NestedSlice(conn.Object, "status", "mcp", "tools")
+	for _, t := range tools {
+		m, _ := t.(map[string]any)
+		name, _ := m["name"].(string)
+		if name == "" {
+			continue
+		}
+		description, _ := m["description"].(string)
+		i.Tools = append(i.Tools, Tool{Name: name, Description: description})
 	}
 	return i
 }

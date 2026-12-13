@@ -1534,7 +1534,7 @@ Added "github-issues" to Claude Code.
 
 | Command | What it does |
 | --- | --- |
-| `airo mcp create [NAME]` | Creates the MCP in the project. On a terminal it asks for a missing name or connection |
+| `airo mcp create [NAME]` | Creates the MCP in the project. On a terminal it asks for a missing name or connection, and for the tools |
 | `airo mcp list` | Lists the project's MCPs, with what the table below explains. `-o`, `-A` or another flag of the list prints the cluster's objects instead |
 | `airo mcp get NAME`, `describe NAME`, `edit NAME`, `delete NAME` | As for every kind. `delete` also removes the MCP from Claude Code when airo installed it |
 | `airo mcp login NAME` | Links your account at the MCP's service. The browser opens, and you approve at the service. An account that is linked already stays as it is |
@@ -1546,7 +1546,28 @@ Added "github-issues" to Claude Code.
 | --- | --- | --- |
 | `NAME` | asked on a terminal | The MCP's name, which is also its name in Claude Code |
 | `--connection` | the tenant's only one | The tenant's Connection whose tools to allow (`spec.connection`) |
-| `--tools` | every tool | The tools to allow, separated by commas (`spec.tools`) |
+| `--tools` | every tool, or asked on a terminal | The tools to allow, separated by commas (`spec.tools`) |
+
+**The wizard of `create` offers the tools the Connection lists.** A
+Connection whose service has an MCP endpoint lists the tools its app has
+there (`status.mcp.tools`). The wizard asks whether to allow every tool. On
+no, it shows them as a checklist, with a last row to write names instead.
+
+```console
+$ airo mcp create github-issues --connection acme-github
+? Allow every tool of acme-github, which lists 2? (Y/n) › n
+? Tools the MCP allows
+  1. get_issue (Get the details of an issue.)
+  2. list_issues
+  3. Write the names
+```
+
+| Case | What happens |
+| --- | --- |
+| The Connection lists no tools | The wizard asks for the names, and an empty answer allows every tool |
+| `--tools` is given | The wizard asks nothing about tools |
+| A name the Connection does not list | The MCP is created, and a line marked `!` names the tool. The list is what the connector's app has, and a person who installs the MCP may have other tools |
+| A script without `--tools` | Every tool, as before |
 
 | Column of `list` | Meaning |
 | --- | --- |
