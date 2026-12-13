@@ -291,15 +291,21 @@ func setVersions(a *unstructured.Unstructured, v map[string]string) error {
 // inlineSkills returns the Agent's skills, or an error for an Agent whose
 // skills are not its own.
 func inlineSkills(a *unstructured.Unstructured) ([]any, error) {
+	return inlineList(a, "skills")
+}
+
+// inlineList returns a list of the Agent's own template, such as its skills
+// or its tools, or an error for an Agent that takes them from a template.
+func inlineList(a *unstructured.Unstructured, field string) ([]any, error) {
 	if ref, _, _ := unstructured.NestedString(a.Object, "spec", "template", "ref", "name"); ref != "" {
-		return nil, fmt.Errorf("agent %s takes its skills from the AgentTemplate %s: change the template with `airo apply -f`", a.GetName(), ref)
+		return nil, fmt.Errorf("agent %s takes its %s from the AgentTemplate %s: change the template with `airo apply -f`", a.GetName(), field, ref)
 	}
 	if _, found, _ := unstructured.NestedMap(a.Object, "spec", "template", "inline"); !found {
 		return nil, fmt.Errorf("agent %s has no spec.template.inline: this airo may not match the cluster, update it", a.GetName())
 	}
-	entries, _, err := unstructured.NestedSlice(a.Object, "spec", "template", "inline", "skills")
+	entries, _, err := unstructured.NestedSlice(a.Object, "spec", "template", "inline", field)
 	if err != nil {
-		return nil, fmt.Errorf("read the skills of agent %s: %w", a.GetName(), err)
+		return nil, fmt.Errorf("read the %s of agent %s: %w", field, a.GetName(), err)
 	}
 	return entries, nil
 }
@@ -320,13 +326,20 @@ func getAgent(ctx context.Context, c client.Client, ns, name string) (*unstructu
 // changeSkills applies change to the Agent's skills and saves the Agent,
 // again from a fresh read when someone else changed it meanwhile.
 func changeSkills(ctx context.Context, c client.Client, ns, name string, change func(a *unstructured.Unstructured, entries []any) ([]any, error)) (*unstructured.Unstructured, error) {
+	return changeInline(ctx, c, ns, name, "skills", change)
+}
+
+// changeInline applies change to a list of the Agent's own template, such
+// as its skills or its tools, and saves the Agent, again from a fresh read
+// when someone else changed it meanwhile.
+func changeInline(ctx context.Context, c client.Client, ns, name, field string, change func(a *unstructured.Unstructured, entries []any) ([]any, error)) (*unstructured.Unstructured, error) {
 	var a *unstructured.Unstructured
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		var err error
 		if a, err = getAgent(ctx, c, ns, name); err != nil {
 			return err
 		}
-		entries, err := inlineSkills(a)
+		entries, err := inlineList(a, field)
 		if err != nil {
 			return err
 		}
@@ -334,8 +347,8 @@ func changeSkills(ctx context.Context, c client.Client, ns, name string, change 
 			return err
 		}
 		if len(entries) == 0 {
-			unstructured.RemoveNestedField(a.Object, "spec", "template", "inline", "skills")
-		} else if err := unstructured.SetNestedSlice(a.Object, entries, "spec", "template", "inline", "skills"); err != nil {
+			unstructured.RemoveNestedField(a.Object, "spec", "template", "inline", field)
+		} else if err := unstructured.SetNestedSlice(a.Object, entries, "spec", "template", "inline", field); err != nil {
 			return err
 		}
 		if err := c.Update(ctx, a); err != nil {

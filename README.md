@@ -41,7 +41,8 @@ airo session view <Tab>     # your sessions, newest first, with the first prompt
 airo agent skill remove --agent reviewer <Tab>   # the agent's skills
 ```
 
-A skill, and a session for `airo chat --resume`, belongs to one agent: these
+A skill, an MCP that `airo agent mcp remove` takes, and a session for
+`airo chat --resume`, belongs to one agent: these
 complete from the agent `--agent` names, or from the project's only agent.
 With several agents and no `--agent`, Tab offers nothing and the shell beeps,
 because a name from one agent would not exist in another named later.
@@ -404,7 +405,7 @@ server-side apply with the field manager `airo`.
 
 **Every command that creates or changes resources takes `--dry-run`**, as
 kubectl's do: `agent create`, `agent update`, `agent serve`, `agent skill
-add`, `upgrade` and `remove`, `project create`, `connection create`, `trigger create`, `mcp create`, `tunnel` and `tunnel
+add`, `upgrade` and `remove`, `agent mcp add` and `remove`, `project create`, `connection create`, `trigger create`, `mcp create`, `tunnel` and `tunnel
 create`. Add `-o yaml` or `-o json` to see the resources themselves, as the
 command would send them, in the order it would create them. It is a way to
 learn what a command means in Kubernetes terms:
@@ -770,8 +771,8 @@ The wizard offers the project's harnesses and models with the current one
 marked `(current)`. Instructions of several lines open in your editor
 (`KUBE_EDITOR` or `EDITOR`, as `airo agent edit` uses) when you choose to
 change them. A local agent's harness is its relay, so `update` leaves it.
-Skills change with [`airo agent skill`](#skills), and MCPs with `airo agent
-edit NAME`. Setting values the agent already has changes nothing, and says
+Skills change with [`airo agent skill`](#skills), and MCPs with [`airo agent
+mcp`](#mcps-of-an-agent). Setting values the agent already has changes nothing, and says
 so.
 
 ### MCPs of an agent
@@ -817,7 +818,38 @@ spec:
 | The same name twice | One entry |
 | No `--mcp` in a script | The agent gets no MCP |
 
-Change an agent's MCPs later with `airo agent edit NAME`.
+**`airo agent mcp` lists, adds and removes the MCPs of an agent you
+have.** Each verb acts on the agent named with `--agent` (`-a`). It has no
+default agent, as with [`airo agent skill`](#skills): without `--agent`,
+`airo` asks on a terminal and fails elsewhere. `add` without an MCP asks
+which of the project's MCPs to add.
+
+```sh
+airo agent mcp add github-issues -a triager
+airo agent mcp list -a triager
+airo agent mcp remove github-issues -a triager
+```
+
+```console
+$ airo agent mcp add github-issues -a triager
+Added mcp github-issues to agent my-project/triager
+  mcp:      github-issues  acme-github, tools: list_issues, get_issue
+
+$ airo agent mcp list -a triager
+NAME            CONNECTION    TOOLS   READY
+github-issues   acme-github   2       True
+```
+
+| Case | What happens |
+| --- | --- |
+| `add` an MCP the project lacks | The command fails, and names `airo mcp list` |
+| `add` an MCP the agent uses already | Nothing changes, and the command says so |
+| `add` an MCP that is not ready | It is added, and a line marked `!` says why it is not ready |
+| `remove` an MCP the project no longer has | It is removed. `list` shows such an MCP as `no such mcp` |
+| The agent has tools that are no MCP of the project | The verbs leave them, and `list` does not show them |
+| The agent takes its tools from an AgentTemplate | The verbs fail: change the template with `airo apply -f` |
+
+`add` and `remove` wait until the cluster runs the changed agent.
 
 ### Skills
 
