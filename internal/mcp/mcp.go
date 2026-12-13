@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -231,6 +232,8 @@ func (s *session) linked(ctx context.Context, provider string) ([]myaccount.Acco
 type options struct {
 	connection string
 	tools      []string
+	// toolsGiven says --tools was given, so the wizard does not ask.
+	toolsGiven bool
 	wait       *await.Options
 }
 
@@ -247,9 +250,12 @@ Connections that may be used from it.
 allowed. Two MCPs on one Connection give two sets of tools, such as one
 that reads and one that writes.
 
-On a terminal, airo asks for what is left out: the name and the connection.
-In scripts, give NAME, and --connection defaults to the tenant's only
-connection.
+On a terminal, airo asks for what is left out: the name, the connection
+and the tools. A Connection lists the tools its app has at the service,
+and airo shows them as a checklist. A person who installs the MCP may have
+other tools, so the checklist also takes names you write, and --tools takes
+any name. In scripts, give NAME, and --connection defaults to the tenant's
+only connection.
 
 The wizard then waits until the MCP is ready, and a script with --wait.
 Otherwise the command ends when the cluster has it: airo mcp list shows
@@ -281,6 +287,7 @@ whether it is ready, and airo mcp describe NAME why not.`,
 			}
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
+			o.toolsGiven = cmd.Flags().Changed("tools")
 			return create(ctx, cmd.OutOrStdout(), dry.Client(c), w, t, ns, name, o)
 		},
 	}
@@ -295,23 +302,28 @@ whether it is ready, and airo mcp describe NAME why not.`,
 // create asks for the connection the flags leave out, creates the MCP, and
 // says how to install it.
 func create(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizard, tenant, ns, name string, o options) error {
+	var conn connection.Info
 	if o.connection == "" {
-		// A named connection is the person's: the cluster says in the
-		// MCP's status whether it exists, and the MCP works once it does.
 		var pick choice.Pick
 		if w != nil {
 			pick = w.Pick
 		}
-		conn, err := connection.Choose(ctx, c, tenant, "", pick)
-		if err != nil {
+		var err error
+		if conn, err = connection.Choose(ctx, c, tenant, "", pick); err != nil {
 			return err
 		}
 		o.connection = conn.Name
+	} else {
+		// A named connection is the person's: the cluster says in the
+		// MCP's status whether it exists, and the MCP works once it does.
+		// It is read only for its list of tools.
+		conn, _ = connection.Find(ctx, c, o.connection)
 	}
-	var tools []string
-	for _, t := range o.tools {
-		if t = strings.TrimSpace(t); t != "" {
-			tools = append(tools, t)
+	tools := toolNames(o.tools)
+	if w != nil && !o.toolsGiven {
+		var err error
+		if tools, err = askTools(w, conn); err != nil {
+			return err
 		}
 	}
 	obj := build(ns, name, o.connection, tools)
@@ -330,6 +342,12 @@ func create(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizar
 	fmt.Fprintf(out, "Created mcp %s/%s\n", ns, name)
 	fmt.Fprintf(out, "  connection: %s\n", o.connection)
 	fmt.Fprintf(out, "  tools:      %s\n", toolsText(tools, ", "))
+	if unlisted := unlistedTools(conn, tools); len(unlisted) > 0 {
+		styles := ui.NewStyles(out)
+		text := fmt.Sprintf("connection %s does not list %s among the tools of its app. A person may still have them: see the list with %s",
+			o.connection, strings.Join(unlisted, ", "), ui.Code("airo connection get "+o.connection+" -o yaml"))
+		fmt.Fprintln(out, "  "+styles.NeedsAttention(styles.Message(text)))
+	}
 	if err := o.wait.Wait(ctx, out, c, w, mcpKind, obj); err != nil {
 		return err
 	}
@@ -353,6 +371,73 @@ func build(ns, name, conn string, tools []string) *unstructured.Unstructured {
 	}
 	obj.Object["spec"] = spec
 	return obj
+}
+
+// toolNames are the names a person gave, each once, without empty ones.
+func toolNames(given []string) []string {
+	var tools []string
+	for _, t := range given {
+		if t = strings.TrimSpace(t); t != "" && !slices.Contains(tools, t) {
+			tools = append(tools, t)
+		}
+	}
+	return tools
+}
+
+// writeTools is the checklist's last row. The Connection lists what its
+// app sees, and a person may have a tool the list lacks.
+const writeTools = "Write the names"
+
+// askTools asks which tools the MCP allows, and returns none for every
+// tool. A Connection that lists its tools gets a checklist of them. Any
+// other gets a question for the names, where an empty answer is every tool.
+func askTools(w *wizard.Wizard, conn connection.Info) ([]string, error) {
+	const write = "Tools to allow, separated by commas"
+	if !conn.ToolsListed || len(conn.Tools) == 0 {
+		answer, err := w.Optional(write + " (empty for every tool)")
+		return toolNames(strings.Split(answer, ",")), err
+	}
+	// Every tool is what an MCP without --tools allows, so it is the
+	// answer Enter keeps.
+	every, err := w.Confirm(fmt.Sprintf("Allow every tool of %s, which lists %d?", conn.Name, len(conn.Tools)), true)
+	if err != nil || every {
+		return nil, err
+	}
+	rows := make([]wizard.Option, 0, len(conn.Tools))
+	for _, t := range conn.Tools {
+		rows = append(rows, wizard.Option{Name: t.Name, Note: t.Description})
+	}
+	names, other, err := w.PickMany("Tools the MCP allows", rows, writeTools)
+	if err != nil {
+		return nil, err
+	}
+	if !other {
+		return names, nil
+	}
+	for {
+		answer, err := w.Required(write)
+		if err != nil {
+			return nil, err
+		}
+		if tools := toolNames(strings.Split(answer, ",")); len(tools) > 0 {
+			return tools, nil
+		}
+	}
+}
+
+// unlistedTools are the tools that the Connection's list lacks. A
+// Connection without a list says nothing about any tool.
+func unlistedTools(conn connection.Info, tools []string) []string {
+	if !conn.ToolsListed || len(conn.Tools) == 0 {
+		return nil
+	}
+	var unlisted []string
+	for _, t := range tools {
+		if !slices.ContainsFunc(conn.Tools, func(l connection.Tool) bool { return l.Name == t }) {
+			unlisted = append(unlisted, t)
+		}
+	}
+	return unlisted
 }
 
 // toolsText names the allowed tools, or all for an MCP that names none.
