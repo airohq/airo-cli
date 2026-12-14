@@ -72,7 +72,7 @@ install one into ` + agentName + ` on this machine. An MCP says which tools of o
 the tenant's Connections may be used, such as reading GitHub issues. The
 agent on your machine calls them as you: you link your own account at the
 service once, and the service sees you.`,
-		Example: `  airo mcp create github-issues --connection acme-github --tools list_issues,get_issue
+		Example: `  airo mcp create github-issues --connection acme-github --tools list_issues,issue_read
   airo mcp list
   airo mcp install github-issues
   airo mcp uninstall github-issues`,
@@ -260,7 +260,7 @@ only connection.
 The wizard then waits until the MCP is ready, and a script with --wait.
 Otherwise the command ends when the cluster has it: airo mcp list shows
 whether it is ready, and airo mcp describe NAME why not.`,
-		Example: `  airo mcp create github-issues --connection acme-github --tools list_issues,get_issue
+		Example: `  airo mcp create github-issues --connection acme-github --tools list_issues,issue_read
   airo mcp create github --connection acme-github    # every tool`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -292,7 +292,7 @@ whether it is ready, and airo mcp describe NAME why not.`,
 		},
 	}
 	cmd.Flags().StringVar(&o.connection, "connection", "", "the tenant's Connection whose tools to allow (default: the tenant's only one)")
-	cmd.Flags().StringSliceVar(&o.tools, "tools", nil, "the tools to allow, such as list_issues,get_issue (default: every tool)")
+	cmd.Flags().StringSliceVar(&o.tools, "tools", nil, "the tools to allow, such as list_issues,issue_read (default: every tool)")
 	generic.CompleteFlag(cmd, "connection", connection.Complete(flags, tenant))
 	dry = dryrun.AddFlags(cmd)
 	o.wait = await.AddFlags(cmd)

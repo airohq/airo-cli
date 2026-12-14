@@ -97,6 +97,36 @@ func TestManyScrollsALongList(t *testing.T) {
 	}
 }
 
+// The view is never taller than a terminal of five lines or more, with
+// or without the other row, with the hint, and after the terminal shrinks.
+func TestManyFitsTheTerminal(t *testing.T) {
+	long := []Item{{"a", "first\nsecond"}, {"b", ""}, {"c", ""}, {"d", ""}, {"e", ""}, {"f", ""}}
+	for _, other := range []string{"", "Write the names"} {
+		m := &checklist{label: "Tools", items: long, other: other, checked: make([]bool, len(long))}
+		for _, height := range []int{20, 9, 7, 5} {
+			m.Update(tea.WindowSizeMsg{Width: 80, Height: height})
+			for range len(long) + 1 {
+				m.Update(key(' '))
+				view := m.View().Content
+				if lines := strings.Count(view, "\n") + 1; lines > height {
+					t.Fatalf("other %q: %d lines on a terminal of %d: %q", other, lines, height, view)
+				}
+				if !strings.Contains(view, "›") || !strings.HasPrefix(view, "? Tools") && height >= 5 {
+					t.Fatalf("other %q, height %d: the question or the cursor is gone: %q", other, height, view)
+				}
+				m.Update(key(tea.KeyDown))
+			}
+			// The cursor is on the last row when the terminal shrinks.
+		}
+	}
+	// A list one row longer than the window shows every row and no count.
+	m := &checklist{label: "Tools", items: long, checked: make([]bool, len(long))}
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 9})
+	if view := m.View().Content; strings.Contains(view, " of 6") || !strings.Contains(view, "[ ] f") || !strings.Contains(view, "first second") {
+		t.Fatal(view)
+	}
+}
+
 func TestManyCancel(t *testing.T) {
 	m := &checklist{items: events, checked: make([]bool, 3)}
 	m.Update(key(' '))
