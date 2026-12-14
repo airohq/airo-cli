@@ -63,6 +63,40 @@ func TestManyOther(t *testing.T) {
 	}
 }
 
+// A list longer than the terminal shows the part that holds the cursor.
+func TestManyScrollsALongList(t *testing.T) {
+	m := &checklist{label: "Events", items: events, other: "Write a custom filter", checked: make([]bool, 3)}
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 6})
+	view := m.View().Content
+	if !strings.Contains(view, "› [ ] mention") || !strings.Contains(view, "thread") || strings.Contains(view, "dm") ||
+		strings.Contains(view, "Write a custom filter") || !strings.Contains(view, "1–2 of 4, 0 checked") {
+		t.Fatal(view)
+	}
+	if lines := strings.Count(view, "\n") + 1; lines > 6 {
+		t.Fatalf("%d lines on a terminal of 6: %q", lines, view)
+	}
+	m.Update(key(' '))
+	for range 3 {
+		m.Update(key(tea.KeyDown))
+	}
+	view = m.View().Content
+	if strings.Contains(view, "mention") || !strings.Contains(view, "[ ] dm") ||
+		!strings.Contains(view, "›     Write a custom filter…") || !strings.Contains(view, "3–4 of 4, 1 checked") {
+		t.Fatal(view)
+	}
+	for range 3 {
+		m.Update(key(tea.KeyUp))
+	}
+	if view = m.View().Content; !strings.Contains(view, "› [x] mention") || !strings.Contains(view, "1–2 of 4") {
+		t.Fatal(view)
+	}
+	// A terminal with room shows every row and no count.
+	m.Update(tea.WindowSizeMsg{Width: 80, Height: 40})
+	if view = m.View().Content; !strings.Contains(view, "Write a custom filter") || strings.Contains(view, " of 4") {
+		t.Fatal(view)
+	}
+}
+
 func TestManyCancel(t *testing.T) {
 	m := &checklist{items: events, checked: make([]bool, 3)}
 	m.Update(key(' '))

@@ -51,11 +51,14 @@ type checklist struct {
 	other   string
 	checked []bool
 	cursor  int
-	palette ui.Palette
-	hint    string
-	done    bool
-	chosen  []int
-	isOther bool
+	// visible is how many rows the terminal has room for, and top the
+	// first of them. Zero shows every row.
+	visible, top int
+	palette      ui.Palette
+	hint         string
+	done         bool
+	chosen       []int
+	isOther      bool
 }
 
 // rows counts the items and the other row.
@@ -78,7 +81,12 @@ func (m *checklist) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.palette.Background = msg.Color
 	case tea.ForegroundColorMsg:
 		m.palette.Foreground = msg.Color
+	case tea.WindowSizeMsg:
+		// The question, the count, a hint and the keys take four lines.
+		m.visible = max(1, msg.Height-4)
+		m.scroll()
 	case tea.KeyPressMsg:
+		defer m.scroll()
 		m.hint = ""
 		switch msg.String() {
 		case "esc", "ctrl+c", "ctrl+d":
@@ -114,6 +122,25 @@ func (m *checklist) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// window returns the rows to show: all of them, or the part of a list
+// longer than the terminal that holds the cursor.
+func (m *checklist) window() (start, end int) {
+	if m.visible <= 0 || m.rows() <= m.visible {
+		return 0, m.rows()
+	}
+	return m.top, m.top + m.visible
+}
+
+// scroll moves the window so it holds the cursor.
+func (m *checklist) scroll() {
+	if m.visible <= 0 {
+		return
+	}
+	m.top = min(m.top, m.cursor)
+	m.top = max(m.top, m.cursor-m.visible+1)
+	m.top = max(0, min(m.top, m.rows()-m.visible))
+}
+
 // answer is the choice as the line after the question shows it.
 func (m *checklist) answer(chosen []int, isOther bool) string {
 	if isOther {
@@ -142,7 +169,11 @@ func (m *checklist) View() tea.View {
 	}
 	var b strings.Builder
 	b.WriteString(prompt)
+	start, end := m.window()
 	for i, it := range m.items {
+		if i < start || i >= end {
+			continue
+		}
 		pointer := " "
 		if i == m.cursor {
 			pointer = s.Accent.Render("›")
@@ -161,12 +192,21 @@ func (m *checklist) View() tea.View {
 			fmt.Fprintf(&b, "  %s", s.Muted.Render(ui.Text(it.Note)))
 		}
 	}
-	if m.other != "" {
+	if m.other != "" && end == m.rows() {
 		pointer, other := " ", ui.Text(m.other)+"…"
 		if m.cursor == len(m.items) {
 			pointer, other = s.Accent.Render("›"), s.Accent.Render(other)
 		}
 		fmt.Fprintf(&b, "\n%s     %s", pointer, other)
+	}
+	if end-start < m.rows() {
+		checked := 0
+		for _, c := range m.checked {
+			if c {
+				checked++
+			}
+		}
+		fmt.Fprintf(&b, "\n  %s", s.Muted.Render(fmt.Sprintf("%d–%d of %d, %d checked", start+1, end, m.rows(), checked)))
 	}
 	if m.hint != "" {
 		fmt.Fprintf(&b, "\n  %s", m.hint)
