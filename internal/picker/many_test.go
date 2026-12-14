@@ -1,6 +1,7 @@
 package picker
 
 import (
+	"bufio"
 	"bytes"
 	"slices"
 	"strings"
@@ -9,7 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-var events = []Item{{"mention", "Mentions of the app"}, {"thread", "The rest of a thread"}, {"dm", "Direct messages"}}
+var events = []Item{{Name: "mention", Note: "Mentions of the app"}, {Name: "thread", Note: "The rest of a thread"}, {Name: "dm", Note: "Direct messages"}}
 
 func key(code rune) tea.KeyPressMsg {
 	if code == ' ' {
@@ -63,6 +64,42 @@ func TestManyOther(t *testing.T) {
 	}
 }
 
+// A disabled item is shown with its reason, and neither Space nor Enter
+// takes it.
+func TestManyDisabledItemCannotBeChosen(t *testing.T) {
+	items := []Item{{Name: "github", Note: "all tools"}, {Name: "slack", Note: "all tools", Disabled: "people only"}}
+	m := &checklist{label: "MCPs", items: items, checked: make([]bool, 2)}
+	if view := m.View().Content; !strings.Contains(view, "   -  slack   not available: people only. all tools") {
+		t.Fatal(view)
+	}
+	m.Update(key(tea.KeyDown))
+	m.Update(key(' '))
+	if m.checked[1] || !strings.Contains(m.View().Content, "slack cannot be chosen: people only") {
+		t.Fatal(m.checked, m.View().Content)
+	}
+	m.Update(key(tea.KeyEnter))
+	if m.done || m.chosen != nil {
+		t.Fatal("Enter took a disabled item", m.chosen)
+	}
+	m.Update(key(tea.KeyUp))
+	m.Update(key(tea.KeyEnter))
+	if !m.done || !slices.Equal(m.chosen, []int{0}) {
+		t.Fatal(m.chosen)
+	}
+
+	var out bytes.Buffer
+	p := &checklist{label: "MCPs", items: items, checked: make([]bool, 2)}
+	chosen, _, err := p.plain(t.Context(), bufio.NewReader(strings.NewReader("1,2\n1\n")), &out)
+	if err != nil || !slices.Equal(chosen, []int{0}) {
+		t.Fatal(chosen, err)
+	}
+	for _, want := range []string{"  1. github (all tools)\n", "  -. slack (not available: people only)\n", "slack cannot be chosen: people only."} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("plain %q lacks %q", out.String(), want)
+		}
+	}
+}
+
 // A list longer than the terminal shows the part that holds the cursor.
 func TestManyScrollsALongList(t *testing.T) {
 	m := &checklist{label: "Events", items: events, other: "Write a custom filter", checked: make([]bool, 3)}
@@ -100,7 +137,7 @@ func TestManyScrollsALongList(t *testing.T) {
 // The view is never taller than a terminal of five lines or more, with
 // or without the other row, with the hint, and after the terminal shrinks.
 func TestManyFitsTheTerminal(t *testing.T) {
-	long := []Item{{"a", "first\nsecond"}, {"b", ""}, {"c", ""}, {"d", ""}, {"e", ""}, {"f", ""}}
+	long := []Item{{Name: "a", Note: "first\nsecond"}, {Name: "b"}, {Name: "c"}, {Name: "d"}, {Name: "e"}, {Name: "f"}}
 	for _, other := range []string{"", "Write the names"} {
 		m := &checklist{label: "Tools", items: long, other: other, checked: make([]bool, len(long))}
 		for _, height := range []int{20, 9, 7, 5} {

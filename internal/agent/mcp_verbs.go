@@ -103,6 +103,9 @@ func addMCP(ctx context.Context, out io.Writer, c client.Client, ns, agent, name
 	if err != nil {
 		return err
 	}
+	if err := forAgents(ref); err != nil {
+		return err
+	}
 	a, err := changeInline(ctx, c, ns, agent, "tools", func(_ *unstructured.Unstructured, entries []any) ([]any, error) {
 		if slices.Contains(usedMCPs(entries), name) {
 			return nil, errUnchanged
@@ -166,9 +169,15 @@ func pickMCP(ctx context.Context, c client.Client, ns string, args []string, ask
 	if len(refs) == 0 {
 		return "", fmt.Errorf("project %s has no mcp: make one with `airo mcp create`", ns)
 	}
+	// Only the MCPs that agents can use are offered.
 	names := make([]string, 0, len(refs))
 	for _, r := range refs {
-		names = append(names, r.Name)
+		if r.NotForAgents == "" {
+			names = append(names, r.Name)
+		}
+	}
+	if len(names) == 0 {
+		return "", fmt.Errorf("project %s has no mcp that agents can use: `airo mcp list` shows the callers of each", ns)
 	}
 	if ask == nil {
 		return "", fmt.Errorf("name the MCP to add: project %s has %s", ns, strings.Join(names, ", "))

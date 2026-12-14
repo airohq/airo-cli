@@ -27,7 +27,7 @@ const (
 // mcpObject is an MCP as the cluster holds it: ready, with an address, or
 // without a status.
 func mcpObject(name string, ready bool, tools ...string) *unstructured.Unstructured {
-	m := build("acme-default", name, "acme-github", tools)
+	m := build("acme-default", name, "acme-github", tools, nil)
 	if ready {
 		m.Object["status"] = map[string]any{
 			"url":                "https://mcp.acme-platform.example.com/acme-default/" + name,
@@ -201,8 +201,14 @@ func TestList(t *testing.T) {
 	p := &people{linked: []myaccount.Account{{ID: "ca_1", Connection: "github"}}}
 	slack := mcpObject("slack-read", true)
 	slack.Object["status"].(map[string]any)["credentialProvider"] = "slack"
+	slack.Object["status"].(map[string]any)["callers"] = map[string]any{"people": true, "agents": false}
+	// Limited to two repositories, so for agents only and without an address.
+	shop := mcpObject("shop", true)
+	shop.Object["spec"].(map[string]any)["resources"] = []any{"shop", "web"}
+	shop.Object["status"].(map[string]any)["callers"] = map[string]any{"people": false, "agents": true}
+	delete(shop.Object["status"].(map[string]any), "url")
 	s, out, _ := testSession(t, p, &agent{},
-		mcpObject("github-issues", true, "list_issues", "get_issue"), mcpObject("pending", false), slack)
+		mcpObject("github-issues", true, "list_issues", "get_issue"), mcpObject("pending", false), slack, shop)
 	st := stateOf(t)
 	st.Installed = []installed{
 		{Context: "acme", Project: "acme-default", Name: "github-issues", Added: true},
@@ -216,10 +222,12 @@ func TestList(t *testing.T) {
 	if err := printList(t.Context(), s); err != nil {
 		t.Fatal(err)
 	}
-	want := "NAME            CONNECTION    TOOLS   READY   ACCOUNT      INSTALLED\n" +
-		"github-issues   acme-github   2       True    linked       yes\n" +
-		"pending         acme-github   all     False   unknown      no\n" +
-		"slack-read      acme-github   all     True    not linked   no\n"
+	// A cluster that says nothing about callers serves both.
+	want := "NAME            CONNECTION    TOOLS   RESOURCES   CALLERS          READY   ACCOUNT      INSTALLED\n" +
+		"github-issues   acme-github   2       all         people, agents   True    linked       yes\n" +
+		"pending         acme-github   all     all         people, agents   False   unknown      no\n" +
+		"shop            acme-github   all     2           agents           True    -            no\n" +
+		"slack-read      acme-github   all     all         people           True    not linked   no\n"
 	if out.String() != want {
 		t.Errorf("list:\n%s\nwant:\n%s", out, want)
 	}
@@ -236,7 +244,7 @@ func TestListWithoutTheIdentityProvider(t *testing.T) {
 			if err := printList(t.Context(), s); err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(out.String(), "github-issues   acme-github   all     True    unknown   no\n") {
+			if !strings.Contains(out.String(), "github-issues   acme-github   all     all         people, agents   True    unknown   no\n") {
 				t.Errorf("list:\n%s", out)
 			}
 		})

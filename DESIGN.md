@@ -142,7 +142,9 @@ tunnel 3000` serves a local port. A bare `airo agent` shows its resource command
   checked takes the row under the cursor. An answer of one's own, such as a
   custom filter, is the last row, and Enter on it asks for it. A list longer
   than the terminal shows the rows that fit around the cursor, and a line
-  with their range, the total and the number checked. Plain
+  with their range, the total and the number checked. A row that cannot
+  be chosen here stays in the list, muted and with the reason, so a person
+  sees that it exists: it has no box, and no number on a plain terminal. Plain
   terminals take the numbers on one line, separated by commas.
 
 ## Arguments and flags

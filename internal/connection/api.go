@@ -49,6 +49,40 @@ func Find(ctx context.Context, c client.Client, name string) (i Info, ok bool) {
 	return infoOf(conn), true
 }
 
+// MCPAccess is what a connector says about its service's MCP endpoint.
+type MCPAccess struct {
+	// Known is false when the cluster does not show the Connector, or the
+	// Connector has no MCP endpoint. The rest then says nothing.
+	Known bool
+	// People says that people call the endpoint as themselves, and Agents
+	// that the connector's app calls it for a project's agents.
+	People, Agents bool
+	// Resources names what an MCP of the connector can be limited to, in
+	// the plural, such as repositories. Empty means it cannot be limited.
+	Resources string
+}
+
+// MCPAccessOf reads who can call the MCP endpoint of the connector name,
+// for a command that goes on without the answer.
+func MCPAccessOf(ctx context.Context, c client.Client, name string) MCPAccess {
+	if name == "" {
+		return MCPAccess{}
+	}
+	conn := &unstructured.Unstructured{}
+	conn.SetGroupVersionKind(connectorGVK)
+	if err := c.Get(ctx, client.ObjectKey{Name: name}, conn); err != nil {
+		return MCPAccess{}
+	}
+	if _, found, _ := unstructured.NestedMap(conn.Object, "status", "mcp"); !found {
+		return MCPAccess{}
+	}
+	a := MCPAccess{Known: true}
+	a.People = textAt(conn, "status", "mcp", "personalAccounts", "credentialProvider") != ""
+	_, a.Agents, _ = unstructured.NestedMap(conn.Object, "status", "mcp", "app")
+	a.Resources = textAt(conn, "status", "mcp", "app", "resources")
+	return a
+}
+
 var connections = choice.Kind{
 	Noun: "connection", Plural: "connections", Flag: "--connection",
 	Note:    note,
