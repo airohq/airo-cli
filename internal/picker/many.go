@@ -83,6 +83,8 @@ func (m *checklist) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.palette.Foreground = msg.Color
 	case tea.WindowSizeMsg:
 		// The question, the count, a hint and the keys take four lines.
+		// A terminal of fewer than five still gets one row, and loses the
+		// question.
 		m.visible = max(1, msg.Height-4)
 		m.scroll()
 	case tea.KeyPressMsg:
@@ -123,9 +125,10 @@ func (m *checklist) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 // window returns the rows to show: all of them, or the part of a list
-// longer than the terminal that holds the cursor.
+// longer than the terminal that holds the cursor. A list one row longer
+// than the window still fits: its last row takes the line of the count.
 func (m *checklist) window() (start, end int) {
-	if m.visible <= 0 || m.rows() <= m.visible {
+	if m.visible <= 0 || m.rows() <= m.visible+1 {
 		return 0, m.rows()
 	}
 	return m.top, m.top + m.visible
@@ -153,6 +156,12 @@ func (m *checklist) answer(chosen []int, isOther bool) string {
 	return strings.Join(names, ", ")
 }
 
+// line is text on one line, so a row of the checklist is one line of the
+// terminal whatever its name or note holds.
+func line(s string) string {
+	return strings.Join(strings.Fields(ui.Text(s)), " ")
+}
+
 func (m *checklist) View() tea.View {
 	s := m.palette.Styles()
 	prompt := s.Accent.Render("?") + " " + m.label
@@ -165,7 +174,7 @@ func (m *checklist) View() tea.View {
 	}
 	width := 0
 	for _, it := range m.items {
-		width = max(width, len([]rune(ui.Text(it.Name))))
+		width = max(width, len([]rune(line(it.Name))))
 	}
 	var b strings.Builder
 	b.WriteString(prompt)
@@ -182,14 +191,14 @@ func (m *checklist) View() tea.View {
 		if m.checked[i] {
 			box = s.Accent.Render("[x]")
 		}
-		name := ui.Text(it.Name)
+		name := line(it.Name)
 		if i == m.cursor {
 			name = s.Accent.Render(name)
 		}
-		pad := strings.Repeat(" ", width-len([]rune(ui.Text(it.Name))))
+		pad := strings.Repeat(" ", width-len([]rune(line(it.Name))))
 		fmt.Fprintf(&b, "\n%s %s %s%s", pointer, box, name, pad)
 		if it.Note != "" {
-			fmt.Fprintf(&b, "  %s", s.Muted.Render(ui.Text(it.Note)))
+			fmt.Fprintf(&b, "  %s", s.Muted.Render(line(it.Note)))
 		}
 	}
 	if m.other != "" && end == m.rows() {

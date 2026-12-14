@@ -793,7 +793,7 @@ airo agent create triager --prompt "You triage issues." --mcp github-issues --mc
 Created agent my-project/triager
   harness:  claude (claude)
   model:    sonnet-5.5
-  mcp:      github-issues  acme-github, tools: list_issues, get_issue
+  mcp:      github-issues  acme-github, tools: list_issues, issue_read
   mcp:      slack  acme-slack, all tools
 ```
 
@@ -833,7 +833,7 @@ airo agent mcp remove github-issues -a triager
 ```console
 $ airo agent mcp add github-issues -a triager
 Added mcp github-issues to agent my-project/triager
-  mcp:      github-issues  acme-github, tools: list_issues, get_issue
+  mcp:      github-issues  acme-github, tools: list_issues, issue_read
 
 $ airo agent mcp list -a triager
 NAME            CONNECTION    TOOLS   READY
@@ -1513,7 +1513,7 @@ project uses an MCP as the connector's app instead: see [MCPs of an
 agent](#mcps-of-an-agent).
 
 ```sh
-airo mcp create github-issues --connection acme-github --tools list_issues,get_issue
+airo mcp create github-issues --connection acme-github --tools list_issues,issue_read
 airo mcp list
 airo mcp install github-issues     # links your account the first time, then adds it to Claude Code
 airo mcp uninstall github-issues
@@ -1557,7 +1557,7 @@ no, it shows them as a checklist, with a last row to write names instead.
 $ airo mcp create github-issues --connection acme-github
 ? Allow every tool of acme-github, which lists 2? (Y/n) › n
 ? Tools the MCP allows
-  1. get_issue (Get the details of an issue.)
+  1. issue_read (Get information about a specific issue.)
   2. list_issues
   3. Write the names
 ```

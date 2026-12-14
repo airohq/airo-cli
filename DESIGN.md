@@ -140,7 +140,9 @@ tunnel 3000` serves a local port. A bare `airo agent` shows its resource command
 - **A choice of several is a checklist**, `picker.Many`, with nothing
   checked at first. Space checks, Enter confirms, and Enter with nothing
   checked takes the row under the cursor. An answer of one's own, such as a
-  custom filter, is the last row, and Enter on it asks for it. Plain
+  custom filter, is the last row, and Enter on it asks for it. A list longer
+  than the terminal shows the rows that fit around the cursor, and a line
+  with their range, the total and the number checked. Plain
   terminals take the numbers on one line, separated by commas.
 
 ## Arguments and flags
