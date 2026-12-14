@@ -3,6 +3,7 @@ package connection
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -51,8 +52,9 @@ func Find(ctx context.Context, c client.Client, name string) (i Info, ok bool) {
 
 // MCPAccess is what a connector says about its service's MCP endpoint.
 type MCPAccess struct {
-	// Known is false when the cluster does not show the Connector, or the
-	// Connector has no MCP endpoint. The rest then says nothing.
+	// Known is false when the cluster does not show the Connector. The
+	// rest then says nothing. A Connector without an MCP endpoint is
+	// known, and serves nobody.
 	Known bool
 	// People says that people call the endpoint as themselves, and Agents
 	// that the connector's app calls it for a project's agents.
@@ -73,13 +75,11 @@ func MCPAccessOf(ctx context.Context, c client.Client, name string) MCPAccess {
 	if err := c.Get(ctx, client.ObjectKey{Name: name}, conn); err != nil {
 		return MCPAccess{}
 	}
-	if _, found, _ := unstructured.NestedMap(conn.Object, "status", "mcp"); !found {
-		return MCPAccess{}
-	}
 	a := MCPAccess{Known: true}
 	a.People = textAt(conn, "status", "mcp", "personalAccounts", "credentialProvider") != ""
 	_, a.Agents, _ = unstructured.NestedMap(conn.Object, "status", "mcp", "app")
-	a.Resources = textAt(conn, "status", "mcp", "app", "resources")
+	// One word on one line, whatever the cluster holds.
+	a.Resources = strings.Join(strings.Fields(textAt(conn, "status", "mcp", "app", "resources")), " ")
 	return a
 }
 

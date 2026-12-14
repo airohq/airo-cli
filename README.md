@@ -1524,9 +1524,9 @@ airo mcp uninstall github-issues
 
 ```console
 $ airo mcp list
-NAME            CONNECTION    TOOLS   RESOURCES   CALLERS          READY   ACCOUNT      INSTALLED
-github-issues   acme-github   2       all         people, agents   True    not linked   no
-shop            acme-github   all     2           agents           True    -            no
+NAME            CONNECTION    TOOLS   CALLERS   READY   ACCOUNT      INSTALLED
+github-issues   acme-github   2       both      True    not linked   no
+shop            acme-github   all     agents    True    -            no
 
 $ airo mcp install github-issues
 Linking your github account for mcp github-issues.
@@ -1571,9 +1571,9 @@ Only the project's agents can use it. Give it to one with:
 
 | Case | What happens |
 | --- | --- |
-| The connector cannot limit its app | `--resources` fails before anything is created, and the wizard does not ask |
+| The connector cannot limit its app, or its service has no MCP endpoint | `--resources` fails before anything is created, and the wizard does not ask |
 | A name the account lacks | The MCP is created, and the agent's calls fail until the name is fixed with `airo mcp edit` |
-| The cluster does not show the Connector | The MCP is created, and `CALLERS` of `airo mcp list` says whether agents can use it |
+| The cluster does not show the Connector | The MCP is created, and the command names `airo mcp list`, whose `CALLERS` says whether agents can use it |
 
 **`CALLERS` says who can use an MCP.** People install it into Claude Code
 and call as themselves. The project's agents call as the connector's app.
@@ -1581,10 +1581,10 @@ A service decides which of the two its MCP endpoint takes.
 
 | `CALLERS` | Meaning |
 | --- | --- |
-| `people, agents` | Both, as for GitHub |
+| `both` | People and agents, as for GitHub |
 | `people` | The service takes only a person's own account. `airo agent create --mcp` and `airo agent mcp add` refuse the MCP, and the wizard shows it as not available |
 | `agents` | The MCP has resources, or the connector does not let people call as themselves. `airo mcp install` and `airo mcp login` refuse it |
-| `nobody` | The MCP names another tenant's Connection, or has resources on a connector that cannot limit them |
+| `nobody` | The MCP names another tenant's Connection, or has resources on a connector that cannot limit them. `airo mcp describe NAME` shows its Connection and resources |
 
 **The wizard of `create` offers the tools the Connection lists.** A
 Connection whose service has an MCP endpoint lists the tools its app has
@@ -1610,9 +1610,8 @@ $ airo mcp create github-issues --connection acme-github
 | Column of `list` | Meaning |
 | --- | --- |
 | `TOOLS` | How many tools the MCP allows, or `all` |
-| `RESOURCES` | How many resources the MCP is limited to, or `all` |
-| `CALLERS` | Who can use the MCP, as the table above explains. A cluster that does not say shows `people, agents` |
-| `READY` | `True` when its Ready condition is True and, for an MCP people can use, it has an address. `airo mcp describe NAME` shows why not |
+| `CALLERS` | Who can use the MCP, as the table above explains. An MCP that the cluster has not answered for shows `both` |
+| `READY` | `True` when its Ready condition is True and one of its callers can connect. People need the MCP's address. `airo mcp describe NAME` shows why not |
 | `ACCOUNT` | `linked` or `not linked`: whether your account at the MCP's service is linked. `unknown` when the MCP is not ready or the identity provider did not answer, and `-` for an MCP people cannot use |
 | `INSTALLED` | `yes` when airo added the MCP to Claude Code on this machine, for the current account and tenant |
 

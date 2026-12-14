@@ -112,10 +112,13 @@ func askMCPs(ctx context.Context, w *wizard.Wizard, c client.Client, ns string) 
 // disabledFor is the short reason a list gives for an MCP that agents
 // cannot use, or nothing for one they can.
 func disabledFor(r mcp.Ref) string {
-	if r.NotForAgents == "" {
+	switch {
+	case r.NotForAgents == "":
 		return ""
+	case r.ForPeople:
+		return "for people only"
 	}
-	return "not for agents, " + r.NotForAgents
+	return "nobody can use it"
 }
 
 // setMCPs puts the MCPs in a new Agent's tools.

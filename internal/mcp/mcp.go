@@ -17,6 +17,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -121,7 +122,7 @@ func (i info) usable() bool { return i.people && i.url != "" && i.ready.True }
 func (i info) callers() string {
 	switch {
 	case i.people && i.agents:
-		return "people, agents"
+		return "both"
 	case i.people:
 		return "people"
 	case i.agents:
@@ -136,8 +137,6 @@ func (i info) notFor(agents bool) string {
 	switch {
 	case agents && i.agents, !agents && i.people:
 		return ""
-	case !i.people && !i.agents && len(i.resources) > 0:
-		return "it is limited to resources, which its connector cannot do"
 	case !i.people && !i.agents:
 		return "nobody can use it: see why with `airo mcp describe " + i.name + "`"
 	case agents:
@@ -393,7 +392,10 @@ func create(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizar
 	case len(resources) > 0 && access.Known && access.Resources == "":
 		return fmt.Errorf("connection %s cannot limit an MCP to resources: its connector %s has no way to limit its app. Leave `--resources` out", o.connection, conn.Connector)
 	case w != nil && !o.resourcesGiven && access.Resources != "":
-		answer, err := w.Optional(fmt.Sprintf("%s to limit the MCP to, separated by commas (empty for all; with any, only agents can use it)", strings.ToUpper(access.Resources[:1])+access.Resources[1:]))
+		w.Note("An MCP limited to some " + access.Resources + " is for the project's agents only.")
+		noun := []rune(access.Resources)
+		noun[0] = unicode.ToUpper(noun[0])
+		answer, err := w.Optional(string(noun) + " to limit the MCP to, separated by commas")
 		if err != nil {
 			return err
 		}
@@ -430,6 +432,9 @@ func create(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizar
 	// Who can use it decides what comes next. The connector says it, and
 	// resources leave only agents.
 	switch {
+	case len(resources) > 0 && !access.Known:
+		// The cluster decides whether the connector can limit them.
+		ui.Next(out, "See who can use it with:", "airo mcp list")
 	case len(resources) > 0 || (access.Known && !access.People && access.Agents):
 		ui.Next(out, "Only the project's agents can use it. Give it to one with:", "airo agent mcp add "+name+" --agent AGENT")
 	case access.Known && access.People && !access.Agents:
@@ -547,9 +552,8 @@ func ownList(list *cobra.Command, flags *genericclioptions.ConfigFlags) {
 	server := list.RunE
 	list.Long = `List the project's MCPs.
 
-RESOURCES counts the resources of the account an MCP is limited to, such as
-repositories. CALLERS says who can use it: people, who install it into the
-agent on their machine, the project's agents, both or nobody. An MCP with
+CALLERS says who can use an MCP: people, who install it into the agent on
+their machine, the project's agents, both or nobody. An MCP limited to
 resources is for agents only, and one of a service that takes only a
 person's own account is for people only.
 
@@ -592,16 +596,14 @@ func printList(ctx context.Context, s *session) error {
 	if err != nil {
 		st = &state{}
 	}
-	rows := [][]string{{"NAME", "CONNECTION", "TOOLS", "RESOURCES", "CALLERS", "READY", "ACCOUNT", "INSTALLED"}}
+	// The table fits 80 columns, so the resources are left to describe:
+	// an MCP with any is for agents, which CALLERS says.
+	rows := [][]string{{"NAME", "CONNECTION", "TOOLS", "CALLERS", "READY", "ACCOUNT", "INSTALLED"}}
 	for i := range items {
 		m := infoOf(&items[i])
 		tools := "all"
 		if len(m.tools) > 0 {
 			tools = strconv.Itoa(len(m.tools))
-		}
-		resources := "all"
-		if len(m.resources) > 0 {
-			resources = strconv.Itoa(len(m.resources))
 		}
 		// Ready for whoever can use it: people need the address.
 		ready := "False"
@@ -624,7 +626,7 @@ func printList(ctx context.Context, s *session) error {
 		if e := st.find(s.context, s.ns, m.name); e != nil && e.Added {
 			installed = "yes"
 		}
-		rows = append(rows, []string{m.name, m.connection, tools, resources, m.callers(), ready, account, installed})
+		rows = append(rows, []string{m.name, m.connection, tools, m.callers(), ready, account, installed})
 	}
 	return ui.Table(s.out, rows)
 }
@@ -646,23 +648,29 @@ The browser returns to ` + myaccount.Redirect + ` on this machine.`,
 		Args:              cobra.ExactArgs(1),
 		ValidArgsFunction: generic.FirstArg(generic.Names(flags, resource, nil)),
 		RunE: run(flags, func(ctx context.Context, s *session, name string) error {
-			m, err := s.get(ctx, name)
-			if err != nil {
-				return err
-			}
-			if why := m.notFor(false); why != "" {
-				return fmt.Errorf("mcp %s needs no account of yours: %s", name, why)
-			}
-			already, err := s.link(ctx, m)
-			if err != nil {
-				return err
-			}
-			if already {
-				fmt.Fprintf(s.out, "Already linked: your %s account.\n", m.provider)
-			}
-			return nil
+			return s.login(ctx, name)
 		}),
 	}
+}
+
+// login links the person's account at the service of the MCP name. An MCP
+// that people cannot use needs no account of theirs.
+func (s *session) login(ctx context.Context, name string) error {
+	m, err := s.get(ctx, name)
+	if err != nil {
+		return err
+	}
+	if why := m.notFor(false); why != "" {
+		return fmt.Errorf("mcp %s needs no account of yours: %s", name, why)
+	}
+	already, err := s.link(ctx, m)
+	if err != nil {
+		return err
+	}
+	if already {
+		fmt.Fprintf(s.out, "Already linked: your %s account.\n", m.provider)
+	}
+	return nil
 }
 
 // link links the person's account at the MCP's service unless it is linked

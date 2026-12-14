@@ -223,11 +223,11 @@ func TestList(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A cluster that says nothing about callers serves both.
-	want := "NAME            CONNECTION    TOOLS   RESOURCES   CALLERS          READY   ACCOUNT      INSTALLED\n" +
-		"github-issues   acme-github   2       all         people, agents   True    linked       yes\n" +
-		"pending         acme-github   all     all         people, agents   False   unknown      no\n" +
-		"shop            acme-github   all     2           agents           True    -            no\n" +
-		"slack-read      acme-github   all     all         people           True    not linked   no\n"
+	want := "NAME            CONNECTION    TOOLS   CALLERS   READY   ACCOUNT      INSTALLED\n" +
+		"github-issues   acme-github   2       both      True    linked       yes\n" +
+		"pending         acme-github   all     both      False   unknown      no\n" +
+		"shop            acme-github   all     agents    True    -            no\n" +
+		"slack-read      acme-github   all     people    True    not linked   no\n"
 	if out.String() != want {
 		t.Errorf("list:\n%s\nwant:\n%s", out, want)
 	}
@@ -244,7 +244,7 @@ func TestListWithoutTheIdentityProvider(t *testing.T) {
 			if err := printList(t.Context(), s); err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(out.String(), "github-issues   acme-github   all     all         people, agents   True    unknown   no\n") {
+			if !strings.Contains(out.String(), "github-issues   acme-github   all     both      True    unknown   no\n") {
 				t.Errorf("list:\n%s", out)
 			}
 		})

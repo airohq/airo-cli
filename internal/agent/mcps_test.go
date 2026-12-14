@@ -58,7 +58,7 @@ func TestAnMCPForPeopleOnlyIsDisabledForAgents(t *testing.T) {
 	if err != nil || len(refs) != 1 || refs[0].Name != "github" {
 		t.Fatalf("askMCPs = %v, %v, after asking %q", refs, err, out.String())
 	}
-	for _, want := range []string{"-. slack (not available: not for agents, its service takes only a person's own account", "slack cannot be chosen"} {
+	for _, want := range []string{"-. slack (not available: for people only)", "slack cannot be chosen"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("asked %q, which lacks %q", out.String(), want)
 		}

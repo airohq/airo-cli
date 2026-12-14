@@ -20,7 +20,9 @@ func connectorObject(mcp map[string]any) *unstructured.Unstructured {
 	c.SetAPIVersion("airohq.dev/v1alpha1")
 	c.SetKind("Connector")
 	c.SetName("github")
-	c.Object["status"] = map[string]any{"mcp": mcp}
+	if mcp != nil {
+		c.Object["status"] = map[string]any{"mcp": mcp}
+	}
 	return c
 }
 
@@ -71,7 +73,7 @@ func TestCreateWithResources(t *testing.T) {
 // A connector that cannot limit its app refuses the resources before
 // anything is created.
 func TestCreateRefusesResourcesTheConnectorCannotLimit(t *testing.T) {
-	for name, mcp := range map[string]map[string]any{"app without resources": appOnly, "people only": peopleOnly} {
+	for name, mcp := range map[string]map[string]any{"app without resources": appOnly, "people only": peopleOnly, "no MCP endpoint": nil} {
 		c := fake.NewClientBuilder().WithObjects(connectionObject("acme", "acme-github"), connectorObject(mcp)).Build()
 		var out bytes.Buffer
 		o := options{connection: "acme-github", resources: []string{"shop"}, resourcesGiven: true, wait: await.Unset(await.DefaultTimeout)}
@@ -97,6 +99,9 @@ func TestCreateSendsResourcesWhereTheConnectorIsUnknown(t *testing.T) {
 	}
 	if got, _, _ := unstructured.NestedStringSlice(createdSpec(t, c), "resources"); len(got) != 1 {
 		t.Errorf("resources = %v", got)
+	}
+	if !strings.Contains(out.String(), "See who can use it with:") || strings.Contains(out.String(), "airo agent mcp add") {
+		t.Errorf("output:\n%s", &out)
 	}
 }
 
@@ -127,7 +132,7 @@ func TestWizardAsksForResources(t *testing.T) {
 	if got, _, _ := unstructured.NestedStringSlice(spec, "resources"); strings.Join(got, ",") != "shop,acme/web" {
 		t.Errorf("resources = %v, after asking %q", got, asked)
 	}
-	if !strings.Contains(asked, "Repositories to limit the MCP to") || !strings.Contains(asked, "only agents can use it") {
+	if !strings.Contains(asked, "Repositories to limit the MCP to") || !strings.Contains(asked, "is for the project's agents only") {
 		t.Errorf("asked %q", asked)
 	}
 	if spec, asked := ask(limitable, "\n"); spec["resources"] != nil {
@@ -151,6 +156,9 @@ func TestInstallAndLoginRefuseAnMCPForAgentsOnly(t *testing.T) {
 	}
 	if err := s.install(t.Context(), "nobody"); err == nil || !strings.Contains(err.Error(), "nobody can use it") {
 		t.Errorf("install of an MCP nobody can use = %v", err)
+	}
+	if err := s.login(t.Context(), "shop"); err == nil || !strings.Contains(err.Error(), "mcp shop needs no account of yours") {
+		t.Errorf("login = %v", err)
 	}
 	if len(p.calls) != 0 || len(a.calls) != 0 {
 		t.Errorf("calls: identity provider %v, agent %v, want none", p.calls, a.calls)

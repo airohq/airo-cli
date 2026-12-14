@@ -246,8 +246,8 @@ has no default agent, because add and remove change the Agent: without
 the MCP: airo mcp list shows them. An MCP that is not ready is added, and
 the agent can use it once it is.
 
-Without MCP, airo asks which of the project's MCPs to add on a terminal,
-and fails elsewhere.`,
+Without MCP, airo asks on a terminal which of the project's MCPs to add, of
+those that agents can use, and fails elsewhere.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)

@@ -30,8 +30,9 @@ type Ref struct {
 	Why   string
 	// NotForAgents says why the project's agents cannot use the MCP, such
 	// as one of a service that takes only a person's own account. Empty
-	// means they can.
+	// means they can. ForPeople says people can use it.
 	NotForAgents string
+	ForPeople    bool
 }
 
 // Note says what the MCP gives, in a list of choices: its Connection and
@@ -59,7 +60,7 @@ func (r Ref) Note() string {
 }
 
 func refOf(i info) Ref {
-	r := Ref{Name: i.name, Connection: i.connection, Tools: i.tools, Resources: i.resources, Ready: i.ready.True, NotForAgents: i.notFor(true)}
+	r := Ref{Name: i.name, Connection: i.connection, Tools: i.tools, Resources: i.resources, Ready: i.ready.True, NotForAgents: i.notFor(true), ForPeople: i.people}
 	if !r.Ready {
 		r.Why = i.ready.Message
 		if r.Why == "" {
