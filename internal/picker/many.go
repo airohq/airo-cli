@@ -18,6 +18,10 @@ import (
 // Item is a choice with a short note on what it is.
 type Item struct {
 	Name, Note string
+	// Disabled says why the item cannot be chosen, such as "people
+	// only". The item stays in the list, so a person sees that it exists
+	// and why it is not offered.
+	Disabled string
 }
 
 // Many lets a person check any number of items, with Space, and confirm
@@ -100,7 +104,11 @@ func (m *checklist) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cursor = min(m.rows()-1, m.cursor+1)
 		case "space", " ", "x":
 			if m.cursor < len(m.items) {
-				m.checked[m.cursor] = !m.checked[m.cursor]
+				if why := m.items[m.cursor].Disabled; why != "" {
+					m.hint = ui.Text(m.items[m.cursor].Name) + " cannot be chosen: " + line(why)
+				} else {
+					m.checked[m.cursor] = !m.checked[m.cursor]
+				}
 			} else {
 				m.hint = "Enter writes your own; it replaces the checked items"
 			}
@@ -114,6 +122,10 @@ func (m *checklist) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 				}
 				if len(m.chosen) == 0 {
+					if why := m.items[m.cursor].Disabled; why != "" {
+						m.hint = ui.Text(m.items[m.cursor].Name) + " cannot be chosen: " + line(why)
+						return m, nil
+					}
 					m.chosen = []int{m.cursor}
 				}
 			}
@@ -192,13 +204,19 @@ func (m *checklist) View() tea.View {
 			box = s.Accent.Render("[x]")
 		}
 		name := line(it.Name)
-		if i == m.cursor {
+		note := line(it.Note)
+		switch {
+		case it.Disabled != "":
+			// A dash for the box, and the reason before the note.
+			box, name = s.Muted.Render(" - "), s.Muted.Render(name)
+			note = strings.TrimSuffix("not available: "+line(it.Disabled)+". "+note, ". ")
+		case i == m.cursor:
 			name = s.Accent.Render(name)
 		}
 		pad := strings.Repeat(" ", width-len([]rune(line(it.Name))))
 		fmt.Fprintf(&b, "\n%s %s %s%s", pointer, box, name, pad)
-		if it.Note != "" {
-			fmt.Fprintf(&b, "  %s", s.Muted.Render(line(it.Note)))
+		if note != "" {
+			fmt.Fprintf(&b, "  %s", s.Muted.Render(note))
 		}
 	}
 	if m.other != "" && end == m.rows() {
@@ -228,6 +246,11 @@ func (m *checklist) View() tea.View {
 func (m *checklist) plain(ctx context.Context, in *bufio.Reader, out io.Writer) ([]int, bool, error) {
 	fmt.Fprintf(out, "? %s\n", m.label)
 	for i, it := range m.items {
+		if it.Disabled != "" {
+			// No number: the row cannot be chosen.
+			fmt.Fprintf(out, "  -. %s (not available: %s)\n", ui.Text(it.Name), ui.Text(it.Disabled))
+			continue
+		}
 		fmt.Fprintf(out, "  %d. %s", i+1, ui.Text(it.Name))
 		if it.Note != "" {
 			fmt.Fprintf(out, " (%s)", ui.Text(it.Note))
@@ -268,6 +291,8 @@ func (m *checklist) parse(line string) ([]int, bool, string) {
 		}
 		if n == len(m.items)+1 {
 			isOther = true
+		} else if why := m.items[n-1].Disabled; why != "" {
+			return nil, false, fmt.Sprintf("%s cannot be chosen: %s.", ui.Text(m.items[n-1].Name), ui.Text(why))
 		} else if !slices.Contains(chosen, n-1) {
 			chosen = append(chosen, n-1)
 		}

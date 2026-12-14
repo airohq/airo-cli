@@ -53,13 +53,27 @@ func namedMCPs(ctx context.Context, c client.Client, ns string, args []string) (
 		if err != nil {
 			return nil, err
 		}
+		if err := forAgents(ref); err != nil {
+			return nil, err
+		}
 		refs = append(refs, ref)
 	}
 	return refs, nil
 }
 
+// forAgents is an error for an MCP the project's agents cannot use, such
+// as one of a service that takes only a person's own account. An Agent that
+// named it would get a tool that never works.
+func forAgents(ref mcp.Ref) error {
+	if ref.NotForAgents == "" {
+		return nil
+	}
+	return fmt.Errorf("an agent cannot use mcp %s: %s", ref.Name, ref.NotForAgents)
+}
+
 // askMCPs offers the project's MCPs, and returns the ones the person
-// checks. It asks nothing in a project without MCPs, or where the cluster
+// checks. One that agents cannot use is shown, and cannot be checked. It
+// asks nothing in a project without an MCP for agents, or where the cluster
 // does not let the person list them, as in a tenant without the capability.
 func askMCPs(ctx context.Context, w *wizard.Wizard, c client.Client, ns string) ([]mcp.Ref, error) {
 	refs, err := mcp.List(ctx, c, ns)
@@ -69,6 +83,9 @@ func askMCPs(ctx context.Context, w *wizard.Wizard, c client.Client, ns string) 
 	if err != nil {
 		return nil, err
 	}
+	if !slices.ContainsFunc(refs, func(r mcp.Ref) bool { return r.NotForAgents == "" }) {
+		return nil, nil
+	}
 	// The agent acts at the service with what it gets here, so the answer
 	// defaults to no (DESIGN.md#arguments-and-flags).
 	use, err := w.Confirm("Let the agent use MCPs of the project?", false)
@@ -77,7 +94,7 @@ func askMCPs(ctx context.Context, w *wizard.Wizard, c client.Client, ns string) 
 	}
 	rows := make([]wizard.Option, 0, len(refs))
 	for _, r := range refs {
-		rows = append(rows, wizard.Option{Name: r.Name, Note: r.Note()})
+		rows = append(rows, wizard.Option{Name: r.Name, Note: r.Note(), Disabled: disabledFor(r)})
 	}
 	names, _, err := w.PickMany("MCPs the agent may use", rows, "")
 	if err != nil {
@@ -90,6 +107,18 @@ func askMCPs(ctx context.Context, w *wizard.Wizard, c client.Client, ns string) 
 		}
 	}
 	return chosen, nil
+}
+
+// disabledFor is the short reason a list gives for an MCP that agents
+// cannot use, or nothing for one they can.
+func disabledFor(r mcp.Ref) string {
+	switch {
+	case r.NotForAgents == "":
+		return ""
+	case r.ForPeople:
+		return "for people only"
+	}
+	return "nobody can use it"
 }
 
 // setMCPs puts the MCPs in a new Agent's tools.

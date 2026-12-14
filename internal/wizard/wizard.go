@@ -209,6 +209,9 @@ func (w *Wizard) PickLinked(label string, names, pages []string) (string, error)
 // shows beside the name.
 type Option struct {
 	Name, Note string
+	// Disabled says why PickMany does not let the option be chosen. It is
+	// shown in the list all the same.
+	Disabled string
 }
 
 // label is the option as the picker shows it.
@@ -242,7 +245,7 @@ func (w *Wizard) PickMany(label string, options []Option, other string) (names [
 	}
 	items := make([]picker.Item, 0, len(options))
 	for _, o := range options {
-		items = append(items, picker.Item{Name: o.Name, Note: o.Note})
+		items = append(items, picker.Item{Name: o.Name, Note: o.Note, Disabled: o.Disabled})
 	}
 	chosen, isOther, err := picker.Many(w.ctx, input, w.out, label, items, other)
 	if err != nil {
