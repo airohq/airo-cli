@@ -26,11 +26,15 @@ func connectorObject(mcp map[string]any) *unstructured.Unstructured {
 	return c
 }
 
+// What a Connector says about its MCP endpoint: limitable limits its
+// agents to resources, as GitHub does, bothLimitable also people, and
+// appOnly and peopleOnly limit nobody.
 var (
-	people1    = map[string]any{"credentialProvider": "github"}
-	limitable  = map[string]any{"url": "https://mcp.example.com/", "personalAccounts": people1, "app": map[string]any{"resources": "repositories"}}
-	appOnly    = map[string]any{"url": "https://mcp.example.com/", "personalAccounts": people1, "app": map[string]any{}}
-	peopleOnly = map[string]any{"url": "https://mcp.example.com/", "personalAccounts": people1}
+	people1       = map[string]any{"credentialProvider": "github", "resourceScoping": false}
+	limitable     = map[string]any{"url": "https://mcp.example.com/", "people": people1, "agents": map[string]any{"resourceScoping": true}}
+	bothLimitable = map[string]any{"url": "https://mcp.example.com/", "people": map[string]any{"credentialProvider": "github", "resourceScoping": true}, "agents": map[string]any{"resourceScoping": true}}
+	appOnly       = map[string]any{"url": "https://mcp.example.com/", "people": people1, "agents": map[string]any{"resourceScoping": false}}
+	peopleOnly    = map[string]any{"url": "https://mcp.example.com/", "people": people1}
 )
 
 // callersOf sets who can use the MCP, as the cluster does.
@@ -70,8 +74,22 @@ func TestCreateWithResources(t *testing.T) {
 	}
 }
 
-// A connector that cannot limit its app refuses the resources before
-// anything is created.
+// Where the connector limits both callers, an MCP with resources is for
+// both, and create names install as for any MCP.
+func TestCreateWithResourcesForBothCallers(t *testing.T) {
+	c := fake.NewClientBuilder().WithObjects(connectionObject("acme", "acme-github"), connectorObject(bothLimitable)).Build()
+	var out bytes.Buffer
+	o := options{connection: "acme-github", resources: []string{"shop"}, resourcesGiven: true, wait: await.Unset(await.DefaultTimeout)}
+	if err := create(t.Context(), &out, c, nil, "acme", "acme-default", "shop", o); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "airo mcp install shop") || strings.Contains(out.String(), "Only") {
+		t.Errorf("output:\n%s", &out)
+	}
+}
+
+// A connector that can limit nobody refuses the resources before anything
+// is created.
 func TestCreateRefusesResourcesTheConnectorCannotLimit(t *testing.T) {
 	for name, mcp := range map[string]map[string]any{"app without resources": appOnly, "people only": peopleOnly, "no MCP endpoint": nil} {
 		c := fake.NewClientBuilder().WithObjects(connectionObject("acme", "acme-github"), connectorObject(mcp)).Build()
@@ -132,8 +150,12 @@ func TestWizardAsksForResources(t *testing.T) {
 	if got, _, _ := unstructured.NestedStringSlice(spec, "resources"); strings.Join(got, ",") != "shop,acme/web" {
 		t.Errorf("resources = %v, after asking %q", got, asked)
 	}
-	if !strings.Contains(asked, "Repositories to limit the MCP to") || !strings.Contains(asked, "is for the project's agents only") {
+	if !strings.Contains(asked, "Resources to limit the MCP to") || !strings.Contains(asked, "is for the project's agents only on this connection") {
 		t.Errorf("asked %q", asked)
+	}
+	// A connector that limits both callers needs no note.
+	if spec, asked := ask(bothLimitable, "shop\n"); spec["resources"] == nil || strings.Contains(asked, "only on this connection") {
+		t.Errorf("a connector that limits both: %v, asked %q", spec["resources"], asked)
 	}
 	if spec, asked := ask(limitable, "\n"); spec["resources"] != nil {
 		t.Errorf("an empty answer gave %v, after asking %q", spec["resources"], asked)
@@ -150,7 +172,7 @@ func TestInstallAndLoginRefuseAnMCPForAgentsOnly(t *testing.T) {
 	a := &agent{}
 	s, _, _ := testSession(t, p, a, shop, callersOf(mcpObject("nobody", true), false, false))
 	err := s.install(t.Context(), "shop")
-	if err == nil || !strings.Contains(err.Error(), "limited to resources, which only the project's agents can be") ||
+	if err == nil || !strings.Contains(err.Error(), "its connector can limit only the project's agents to them") ||
 		!strings.Contains(err.Error(), "airo agent mcp add shop --agent AGENT") {
 		t.Errorf("install = %v", err)
 	}

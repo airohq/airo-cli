@@ -17,7 +17,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unicode"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -139,10 +138,12 @@ func (i info) notFor(agents bool) string {
 		return ""
 	case !i.people && !i.agents:
 		return "nobody can use it: see why with `airo mcp describe " + i.name + "`"
+	case agents && len(i.resources) > 0:
+		return "it is limited to resources, and its connector can limit only people to them"
 	case agents:
 		return "its service takes only a person's own account, so only people can use it"
 	case len(i.resources) > 0:
-		return "it is limited to resources, which only the project's agents can be"
+		return "it is limited to resources, and its connector can limit only the project's agents to them"
 	}
 	return "its connector does not let people call the service as themselves, so only the project's agents can use it"
 }
@@ -301,12 +302,13 @@ that reads and one that writes.
 
 --resources limits the MCP to some of the account's resources, such as two
 GitHub repositories. The service itself then refuses the rest, whatever
-tool is called. Only the project's agents can use such an MCP: a person's
-own account cannot be limited, so airo mcp install refuses it. A connector
-that cannot limit its app refuses --resources.
+tool is called. The connector says who it can limit: for GitHub only the
+project's agents, so airo mcp install refuses such an MCP there. A
+connector that can limit nobody refuses --resources.
 
 On a terminal, airo asks for what is left out: the name, the connection,
-the tools and, where the connector can limit them, the resources. A Connection lists the tools its app has at the service,
+the tools and, where the connector can limit them, the resources. A
+Connection lists the tools its app has at the service,
 and airo shows them as a checklist. A person who installs the MCP may have
 other tools, so the checklist also takes names you write, and --tools takes
 any name. In scripts, give NAME, and --connection defaults to the tenant's
@@ -317,7 +319,7 @@ Otherwise the command ends when the cluster has it: airo mcp list shows
 whether it is ready, and airo mcp describe NAME why not.`,
 		Example: `  airo mcp create github-issues --connection acme-github --tools list_issues,issue_read
   airo mcp create github --connection acme-github    # every tool
-  airo mcp create shop --connection acme-github --resources shop,web   # two repositories, for agents`,
+  airo mcp create shop --connection acme-github --resources shop,web   # two repositories`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			t := tenant()
@@ -350,7 +352,7 @@ whether it is ready, and airo mcp describe NAME why not.`,
 	}
 	cmd.Flags().StringVar(&o.connection, "connection", "", "the tenant's Connection whose tools to allow (default: the tenant's only one)")
 	cmd.Flags().StringSliceVar(&o.tools, "tools", nil, "the tools to allow, such as list_issues,issue_read (default: every tool)")
-	cmd.Flags().StringSliceVar(&o.resources, "resources", nil, "the resources of the account to limit the MCP to, such as the repositories shop,web. Only the project's agents can use such an MCP (default: the whole account)")
+	cmd.Flags().StringSliceVar(&o.resources, "resources", nil, "the resources of the account to limit the MCP to, such as the repositories shop,web. The connector says who can use such an MCP (default: thewhole account)")
 	generic.CompleteFlag(cmd, "connection", connection.Complete(flags, tenant))
 	dry = dryrun.AddFlags(cmd)
 	o.wait = await.AddFlags(cmd)
@@ -387,15 +389,20 @@ func create(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizar
 	// The connector says whether an MCP on it can be limited. A cluster
 	// that does not show it decides by itself, in the MCP's status.
 	access := connection.MCPAccessOf(ctx, c, conn.Connector)
+	scoping := access.People.Uses(true) || access.Agents.Uses(true)
 	resources := toolNames(o.resources)
 	switch {
-	case len(resources) > 0 && access.Known && access.Resources == "":
-		return fmt.Errorf("connection %s cannot limit an MCP to resources: its connector %s has no way to limit its app. Leave `--resources` out", o.connection, conn.Connector)
-	case w != nil && !o.resourcesGiven && access.Resources != "":
-		w.Note("An MCP limited to some " + access.Resources + " is for the project's agents only.")
-		noun := []rune(access.Resources)
-		noun[0] = unicode.ToUpper(noun[0])
-		answer, err := w.Optional(string(noun) + " to limit the MCP to, separated by commas")
+	case len(resources) > 0 && access.Known && !scoping:
+		return fmt.Errorf("connection %s cannot limit an MCP to resources: its connector %s does not support it. Leave `--resources` out", o.connection, conn.Connector)
+	case w != nil && !o.resourcesGiven && scoping:
+		// The connector limits one caller or both, and says which.
+		switch {
+		case !access.People.Uses(true):
+			w.Note("An MCP limited to resources is for the project's agents only on this connection.")
+		case !access.Agents.Uses(true):
+			w.Note("An MCP limited to resources is for people only on this connection.")
+		}
+		answer, err := w.Optional("Resources to limit the MCP to, separated by commas")
 		if err != nil {
 			return err
 		}
@@ -429,15 +436,15 @@ func create(ctx context.Context, out io.Writer, c client.Client, w *wizard.Wizar
 	if err := o.wait.Wait(ctx, out, c, w, mcpKind, obj); err != nil {
 		return err
 	}
-	// Who can use it decides what comes next. The connector says it, and
-	// resources leave only agents.
+	// Who can use it decides what comes next, and the connector says who.
+	people, agents := access.People.Uses(len(resources) > 0), access.Agents.Uses(len(resources) > 0)
 	switch {
-	case len(resources) > 0 && !access.Known:
-		// The cluster decides whether the connector can limit them.
+	case !access.Known && len(resources) > 0, access.Known && !people && !agents:
+		// The cluster decides, in the MCP's status.
 		ui.Next(out, "See who can use it with:", "airo mcp list")
-	case len(resources) > 0 || (access.Known && !access.People && access.Agents):
+	case access.Known && !people:
 		ui.Next(out, "Only the project's agents can use it. Give it to one with:", "airo agent mcp add "+name+" --agent AGENT")
-	case access.Known && access.People && !access.Agents:
+	case access.Known && !agents:
 		ui.Next(out, "Only people can use it, not the project's agents. Install it into "+agentName+" on this machine with:", "airo mcp install "+name)
 	default:
 		ui.Next(out, "Install it into "+agentName+" on this machine with:", "airo mcp install "+name)
@@ -553,9 +560,9 @@ func ownList(list *cobra.Command, flags *genericclioptions.ConfigFlags) {
 	list.Long = `List the project's MCPs.
 
 CALLERS says who can use an MCP: people, who install it into the agent on
-their machine, the project's agents, both or nobody. An MCP limited to
-resources is for agents only, and one of a service that takes only a
-person's own account is for people only.
+their machine, the project's agents, both or nobody. The MCP's connector
+decides it: a service that takes only a person's own account serves people
+only, and an MCP limited to resources serves whom the connector can limit.
 
 READY says whether its callers can connect. ACCOUNT says whether your own
 account at the MCP's service is linked: airo mcp login NAME links it.
