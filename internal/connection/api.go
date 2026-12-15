@@ -3,7 +3,6 @@ package connection
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -56,12 +55,24 @@ type MCPAccess struct {
 	// rest then says nothing. A Connector without an MCP endpoint is
 	// known, and serves nobody.
 	Known bool
-	// People says that people call the endpoint as themselves, and Agents
-	// that the connector's app calls it for a project's agents.
-	People, Agents bool
-	// Resources names what an MCP of the connector can be limited to, in
-	// the plural, such as repositories. Empty means it cannot be limited.
-	Resources string
+	// People are those who call the endpoint as themselves, and Agents
+	// the project's agents, for whom the connector's app calls it.
+	People, Agents MCPCaller
+}
+
+// MCPCaller is what a connector says about one caller of its MCP endpoint.
+type MCPCaller struct {
+	// Can says the caller can use the endpoint through the connector.
+	Can bool
+	// ResourceScoping says the connector can limit the caller to some of
+	// the account's resources.
+	ResourceScoping bool
+}
+
+// Uses says whether the caller can use an MCP of the connector, with or
+// without resources.
+func (c MCPCaller) Uses(resources bool) bool {
+	return c.Can && (!resources || c.ResourceScoping)
 }
 
 // MCPAccessOf reads who can call the MCP endpoint of the connector name,
@@ -76,11 +87,17 @@ func MCPAccessOf(ctx context.Context, c client.Client, name string) MCPAccess {
 		return MCPAccess{}
 	}
 	a := MCPAccess{Known: true}
-	a.People = textAt(conn, "status", "mcp", "personalAccounts", "credentialProvider") != ""
-	_, a.Agents, _ = unstructured.NestedMap(conn.Object, "status", "mcp", "app")
-	// One word on one line, whatever the cluster holds.
-	a.Resources = strings.Join(strings.Fields(textAt(conn, "status", "mcp", "app", "resources")), " ")
+	a.People = mcpCaller(conn, "people")
+	a.Agents = mcpCaller(conn, "agents")
 	return a
+}
+
+// mcpCaller reads status.mcp.<caller> of a Connector.
+func mcpCaller(conn *unstructured.Unstructured, caller string) MCPCaller {
+	var c MCPCaller
+	_, c.Can, _ = unstructured.NestedMap(conn.Object, "status", "mcp", caller)
+	c.ResourceScoping, _, _ = unstructured.NestedBool(conn.Object, "status", "mcp", caller, "resourceScoping")
+	return c
 }
 
 var connections = choice.Kind{

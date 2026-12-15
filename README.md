@@ -1553,10 +1553,11 @@ Added "github-issues" to Claude Code.
 | `--tools` | every tool, or asked on a terminal | The tools to allow, separated by commas (`spec.tools`) |
 | `--resources` | the whole account, or asked on a terminal | The resources of the account to limit the MCP to, separated by commas (`spec.resources`). For GitHub they are repositories, such as `shop,web` |
 
-**`--resources` limits an MCP to some of the account's resources, for the
-project's agents.** The service itself refuses the rest, whatever tool is
-called. A person's own account cannot be limited that way, so `airo mcp
-install` refuses such an MCP.
+**`--resources` limits an MCP to some of the account's resources.** The
+service itself refuses the rest, whatever tool is called. The Connection's
+connector says which callers it can limit, and only those can use the MCP.
+GitHub can limit the project's agents and not a person's own account, so
+`airo mcp install` refuses such an MCP there.
 
 ```console
 $ airo mcp create shop --connection acme-github --resources shop,web
@@ -1571,20 +1572,22 @@ Only the project's agents can use it. Give it to one with:
 
 | Case | What happens |
 | --- | --- |
-| The connector cannot limit its app, or its service has no MCP endpoint | `--resources` fails before anything is created, and the wizard does not ask |
+| The connector can limit no caller, or its service has no MCP endpoint | `--resources` fails before anything is created, and the wizard does not ask |
+| The connector can limit one caller | The wizard says which before it asks, and the command names the next step for that caller |
 | A name the account lacks | The MCP is created, and the agent's calls fail until the name is fixed with `airo mcp edit` |
 | The cluster does not show the Connector | The MCP is created, and the command names `airo mcp list`, whose `CALLERS` says whether agents can use it |
 
 **`CALLERS` says who can use an MCP.** People install it into Claude Code
 and call as themselves. The project's agents call as the connector's app.
-A service decides which of the two its MCP endpoint takes.
+The connector says which of the two can use its service's MCP endpoint,
+and which of them it can limit to resources.
 
 | `CALLERS` | Meaning |
 | --- | --- |
 | `both` | People and agents, as for GitHub |
-| `people` | The service takes only a person's own account. `airo agent create --mcp` and `airo agent mcp add` refuse the MCP, and the wizard shows it as not available |
-| `agents` | The MCP has resources, or the connector does not let people call as themselves. `airo mcp install` and `airo mcp login` refuse it |
-| `nobody` | The MCP names another tenant's Connection, or has resources on a connector that cannot limit them. `airo mcp describe NAME` shows its Connection and resources |
+| `people` | The service takes only a person's own account, or the MCP has resources and the connector can limit only people. `airo agent create --mcp` and `airo agent mcp add` refuse the MCP, and the wizard shows it as not available |
+| `agents` | The connector does not let people call as themselves, or the MCP has resources and the connector can limit only agents, as GitHub. `airo mcp install` and `airo mcp login` refuse it |
+| `nobody` | The MCP names another tenant's Connection, or has resources on a connector that can limit no caller. `airo mcp describe NAME` shows its Connection and resources |
 
 **The wizard of `create` offers the tools the Connection lists.** A
 Connection whose service has an MCP endpoint lists the tools its app has
