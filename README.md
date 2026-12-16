@@ -1692,3 +1692,9 @@ there, replace the secret, and delete the old key.
 ## License
 
 [MIT](LICENSE)
+
+## Supply credentials
+
+Run `airo credentials list` in the selected tenant, then `airo credentials set acme-example`. Check the destination before entering the requested fields. Run the same command to rotate them.
+
+For automation, pass `--from-stdin` and pipe a JSON object of field names and string values from your secret manager. The command replaces all requested fields together.
