@@ -94,6 +94,7 @@ supports list, get, describe, edit and delete.`,
 	}
 	addGroup("resource", "Resource Commands",
 		agent.NewCommand(flags),
+		agent.NewProviderCommand(flags, func() string { return selection.Tenant }), agent.NewModelCommand(flags),
 		connection.NewCommand(flags, func() string { return selection.Tenant }),
 		credentials.NewCommand(flags, func() string { return selection.Tenant }),
 		mcp.NewCommand(flags, func() string { return selection.Tenant }),

@@ -712,7 +712,7 @@ whether the agent may use them, with no as the default, and shows them as a
 checklist with each MCP's Connection and tools. An MCP that agents cannot
 use is shown as not available, with the reason, and cannot be checked.
 
-In scripts, supply a name and `--prompt` or `--prompt-file`. An omitted harness or required model uses the project's only
+In scripts, supply a name and `--prompt` or `--prompt-file`. For projects without Providers, an omitted harness or required model uses the project's only
 choice or its annotated default (`airohq.dev/default-harness: "true"` or
 `airohq.dev/default-model: "true"`). The newest default wins. If the choice
 is ambiguous, the command lists the names and the flag to pass.
@@ -1698,3 +1698,9 @@ there, replace the secret, and delete the old key.
 Run `airo credentials list` in the selected tenant, then `airo credentials set acme-example`. Check the destination before entering the requested fields. Run the same command to rotate them.
 
 For automation, pass `--from-stdin` and pipe a JSON object of field names and string values from your secret manager. The command replaces all requested fields together.
+
+## Model providers
+
+Run `airo provider create --type Anthropic` to create an account for the selected tenant. Supply the key with `airo credentials set` and the request name the command prints. For an OpenAI-compatible provider, pass `--type OpenAI` and `--base-url` with the HTTPS API base path.
+
+Use `airo provider list` for tenant accounts and `airo model list` for the project's ModelConfigs. Each provider can define aliases with `--alias name=id`. Without `--model`, agent creation selects the only provider or prompts for one. It then uses that provider's default alias, selects its only model or asks which one to use. Scripts pass `--model` for ambiguous choices.

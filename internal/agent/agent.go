@@ -379,6 +379,9 @@ func choose(ctx context.Context, c client.Client, ns string, k kindRef, name str
 	if err != nil {
 		return nil, err
 	}
+	if k.gvk == modelConfigGVK {
+		return chooseModel(items, "project "+ns, name, pick)
+	}
 	return choice.Choose(items, k.Kind, "project "+ns, name, pick)
 }
 
