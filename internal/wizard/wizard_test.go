@@ -63,3 +63,15 @@ func TestQuestionUsesChatAccent(t *testing.T) {
 		}
 	}
 }
+
+func TestSecretNeverAppearsInQuestion(t *testing.T) {
+	q := &question{label: "Key", input: textinput.New()}
+	q.input.EchoMode = textinput.EchoNone
+	q.input.SetValue("sample-value")
+	for _, answered := range []bool{false, true} {
+		q.answered = answered
+		if strings.Contains(q.View().Content, "sample-value") {
+			t.Fatal("secret shown")
+		}
+	}
+}

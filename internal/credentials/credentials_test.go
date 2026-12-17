@@ -13,7 +13,7 @@ func TestSubmission(t *testing.T) {
 	r.SetResourceVersion("2")
 	for _, in := range []string{`{"key":"sample"}`, `{"extra":"sample"}`, `{"key":""}`, `{"key":"sample","extra":"sample"}`} {
 		var out strings.Builder
-		obj, err := submission(r, strings.NewReader(in), &out, true)
+		obj, err := submission(r, strings.NewReader(in), nil, true)
 		if (err == nil) != (in == `{"key":"sample"}`) || out.Len() != 0 {
 			t.Fatal("unexpected response")
 		}

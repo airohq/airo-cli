@@ -275,8 +275,20 @@ func (w *Wizard) ask(label string) (string, error) {
 
 // askWith asks on a styled terminal, with value filled in.
 func (w *Wizard) askWith(label, value string) (string, error) {
+	return w.inputLine(label, value, false)
+}
+
+// Secret keeps the value out of both the live question and the final line.
+func (w *Wizard) Secret(label string) (string, error) {
+	return w.inputLine(label+" (hidden)", "", true)
+}
+
+func (w *Wizard) inputLine(label, value string, secret bool) (string, error) {
 	w.begin()
 	m := &question{input: textinput.New(), label: label, palette: w.palette}
+	if secret {
+		m.input.EchoMode = textinput.EchoNone
+	}
 	m.input.Prompt = ""
 	m.input.SetValue(value)
 	m.input.CursorEnd()
@@ -288,6 +300,9 @@ func (w *Wizard) askWith(label, value string) (string, error) {
 	}
 	if !m.answered {
 		return "", errCanceled
+	}
+	if secret {
+		return m.input.Value(), nil
 	}
 	return strings.TrimSpace(m.input.Value()), nil
 }
@@ -325,6 +340,9 @@ func (q *question) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (q *question) View() tea.View {
 	prefix := q.palette.Styles().Accent.Render("?") + " " + q.label + " › "
+	if q.input.EchoMode == textinput.EchoNone {
+		return tea.NewView(prefix)
+	}
 	if q.answered {
 		return tea.NewView(prefix + ui.Text(q.input.Value()))
 	}

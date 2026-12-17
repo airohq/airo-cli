@@ -3,21 +3,26 @@ package agent
 import (
 	"errors"
 	"fmt"
+	"net/url"
+	"os"
+	"os/signal"
+	"sort"
+	"strings"
+
+	"github.com/spf13/cobra"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/cli-runtime/pkg/genericclioptions"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/airohq/airo-cli/internal/await"
 	"github.com/airohq/airo-cli/internal/choice"
+	"github.com/airohq/airo-cli/internal/credentials"
 	"github.com/airohq/airo-cli/internal/dryrun"
 	"github.com/airohq/airo-cli/internal/generic"
 	"github.com/airohq/airo-cli/internal/ui"
 	"github.com/airohq/airo-cli/internal/wizard"
-	"github.com/spf13/cobra"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/cli-runtime/pkg/genericclioptions"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sort"
-	"strings"
 )
-
-var providerGVK = schema.GroupVersionKind{Group: "models.airohq.dev", Version: "v1alpha1", Kind: "Provider"}
 
 const providerLabel = "models.airohq.dev/provider"
 
@@ -65,37 +70,50 @@ func chooseModel(items []unstructured.Unstructured, where, name string, pick cho
 	}
 	return choice.Choose(candidates, kind, provider, "", pick)
 }
-func NewModelCommand(flags *genericclioptions.ConfigFlags) *cobra.Command {
-	cmd := &cobra.Command{Use: "model", Aliases: []string{"models"}, Short: "Inspect project models and aliases"}
-	generic.AddBasic(cmd, generic.ReadCommands(flags, "modelconfigs."+modelConfigGVK.Group)...)
-	ui.Require(needsAgents, cmd)
-	return cmd
-}
 func NewProviderCommand(flags *genericclioptions.ConfigFlags, tenant func() string) *cobra.Command {
 	cmd := &cobra.Command{Use: "provider", Aliases: []string{"providers"}, Short: "Manage tenant model providers"}
-	generic.Own(cmd, providerGVK.GroupKind())
-	generic.AddBasic(cmd, generic.Commands(flags, "providers."+providerGVK.Group)...)
+	generic.Own(cmd, credentials.ProviderKind.GroupKind())
+	generic.AddBasic(cmd, generic.Commands(flags, "providers."+credentials.ProviderKind.Group)...)
 	var kind, base, ref string
 	var aliases map[string]string
 	var dry *dryrun.Options
+	var waiting *await.Options
 	create := &cobra.Command{Use: "create [NAME]", Args: cobra.MaximumNArgs(1), Short: "Create a model provider", RunE: func(c *cobra.Command, args []string) error {
 		t := tenant()
 		if t == "" {
 			return errors.New("select a tenant first")
 		}
+		ctx, stop := signal.NotifyContext(c.Context(), os.Interrupt)
+		defer stop()
+		c.SetContext(ctx)
+		w := wizard.WithHeader(c, "Creating provider in tenant "+ui.Text(t))
 		if kind == "" {
-			w := wizard.WithHeader(c, "Creating provider in tenant "+ui.Text(t))
 			if w == nil {
-				return errors.New("pass --type Anthropic or OpenAI")
+				return errors.New("pass `--type` with Anthropic, OpenAI, OpenAICompatible or Jev")
 			}
 			var err error
-			kind, err = w.Pick("provider type", []string{"Anthropic", "OpenAI"})
+			kind, err = w.Pick("provider type", []string{"Anthropic", "OpenAI", "OpenAICompatible", "Jev"})
+			if wizard.Canceled(err) || ctx.Err() != nil {
+				ui.Next(c.ErrOrStderr(), "No provider created. Start again with:", "airo provider create")
+				return nil
+			}
 			if err != nil {
 				return err
 			}
 		}
-		if kind != "Anthropic" && kind != "OpenAI" {
-			return errors.New("pass --type Anthropic or OpenAI")
+		if kind == "OpenAICompatible" && base == "" && w != nil {
+			var err error
+			base, err = w.Required("HTTPS API base URL, including the version path")
+			if wizard.Canceled(err) || ctx.Err() != nil {
+				ui.Next(c.ErrOrStderr(), "No provider created. Start again with:", "airo provider create")
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+		}
+		if err := validateProvider(kind, base); err != nil {
+			return err
 		}
 		n := strings.ToLower(kind)
 		if len(args) > 0 {
@@ -121,7 +139,7 @@ func NewProviderCommand(flags *genericclioptions.ConfigFlags, tenant func() stri
 			spec["credentialRef"] = map[string]any{"name": ref}
 		}
 		p := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
-		p.SetGroupVersionKind(providerGVK)
+		p.SetGroupVersionKind(credentials.ProviderKind)
 		p.SetName(n)
 		p.SetLabels(map[string]string{"airohq.dev/tenant": t})
 		if len(aliases) > 0 {
@@ -130,23 +148,57 @@ func NewProviderCommand(flags *genericclioptions.ConfigFlags, tenant func() stri
 			}
 		}
 		if err := cl.Create(c.Context(), p); err != nil {
+			if apierrors.IsAlreadyExists(err) {
+				return fmt.Errorf("provider %s already exists. Continue with %s", ui.Text(n), ui.Code("airo provider setup "+ui.Text(n)))
+			}
+			if ctx.Err() != nil {
+				ui.Next(c.ErrOrStderr(), "Check whether the provider was created with:", "airo provider get "+ui.Text(n))
+				return nil
+			}
 			return err
 		}
 		if done, err := dryrun.Finish(cl); done || err != nil {
 			return err
 		}
-		fmt.Fprintln(c.OutOrStdout(), n)
-		if ref == "" {
-			fmt.Fprintln(c.ErrOrStderr(), "When the credential request appears, run airo credentials set "+n)
-		}
-		return nil
+		fmt.Fprintf(c.OutOrStdout(), "Created provider %s in tenant %s\n", n, ui.Text(t))
+		return credentials.Setup(c, cl, p, t, true, false, waiting)
 	}}
-	create.Flags().StringVar(&kind, "type", "", "Anthropic or OpenAI")
-	create.Flags().StringVar(&base, "base-url", "", "HTTPS provider endpoint")
+	create.Example = "  airo provider create openai --type OpenAI\n  airo provider create local --type OpenAICompatible --base-url https://example.com/v1"
+	create.Flags().StringVar(&kind, "type", "", "Anthropic, OpenAI, OpenAICompatible or Jev")
+	create.Flags().StringVar(&base, "base-url", "", "HTTPS API base URL (required for OpenAICompatible)")
 	create.Flags().StringVar(&ref, "credential-request", "", "Independent credential request name")
 	create.Flags().StringToStringVar(&aliases, "alias", nil, "Alias and upstream ID (name=id)")
 	dry = dryrun.AddFlags(create)
-	ui.Require(ui.Requirements{Capabilities: []string{"agents", "credentials"}}, cmd, create)
-	ui.AddCommandGroup(cmd, "providers", "Provider Commands", create)
+	waiting = await.AddFlags(create)
+	setup := credentials.ProviderSetup(flags, tenant)
+	ui.Require(ui.Requirements{Capabilities: []string{"agents", "credentials"}}, cmd, create, setup)
+	ui.AddCommandGroup(cmd, "providers", "Provider Commands", create, setup)
 	return cmd
+}
+
+func validateProvider(kind, base string) error {
+	switch kind {
+	case "OpenAICompatible":
+		if base == "" {
+			return errors.New("OpenAICompatible requires `--base-url` with the HTTPS API base path")
+		}
+	case "OpenAI":
+		if base != "" {
+			return errors.New("use `--type OpenAICompatible` for a custom OpenAI endpoint")
+		}
+	case "Jev":
+		if base != "" {
+			return errors.New("Jev uses the TypeSafe endpoint, omit `--base-url`")
+		}
+	case "Anthropic":
+	default:
+		return errors.New("pass `--type` with Anthropic, OpenAI, OpenAICompatible or Jev")
+	}
+	if base != "" {
+		u, err := url.Parse(base)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Port() != "" && u.Port() != "443" {
+			return errors.New("use an HTTPS API base URL without credentials, query or fragment")
+		}
+	}
+	return nil
 }

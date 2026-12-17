@@ -1,8 +1,9 @@
 package agent
 
 import (
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"testing"
+
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 func TestChooseModel(t *testing.T) {
@@ -36,5 +37,21 @@ func TestChooseModel(t *testing.T) {
 	})
 	if err != nil || o.GetName() != "b-only" {
 		t.Fatal(o, err)
+	}
+}
+
+func TestProviderTypes(t *testing.T) {
+	for _, test := range []struct {
+		kind, base string
+		valid      bool
+	}{
+		{"OpenAI", "", true}, {"Anthropic", "", true}, {"Jev", "", true},
+		{"Jev", "https://example.com", false}, {"OpenAI", "https://example.com", false},
+		{"OpenAICompatible", "", false}, {"OpenAICompatible", "http://example.com", false},
+		{"OpenAICompatible", "https://example.com/v1", true},
+	} {
+		if (validateProvider(test.kind, test.base) == nil) != test.valid {
+			t.Error(test)
+		}
 	}
 }

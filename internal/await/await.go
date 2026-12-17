@@ -100,6 +100,8 @@ type State struct {
 type Kind struct {
 	// Noun is the kind's word in airo, such as trigger.
 	Noun string
+	// Resume is the command to continue an interrupted setup.
+	Resume string
 	// Refused and Blocked are Ready reasons, as State says.
 	Refused, Blocked []string
 	// State, when set, reads a resource's state in place of its Ready
@@ -180,7 +182,11 @@ func (o *Options) Wait(ctx context.Context, out io.Writer, c client.Client, w *w
 	styles := ui.NewStyles(out)
 	notReady := func() error {
 		fmt.Fprintln(out, "  "+styles.NeedsAttention("not ready: "+last.Why))
-		w.Next("It works once it is ready. See why with:", describe)
+		if k.Resume != "" {
+			w.Next("Continue setup with:", k.Resume)
+		} else {
+			w.Next("It works once it is ready. See why with:", describe)
+		}
 		return nil
 	}
 	timedOut := waiting.Err() != nil && ctx.Err() == nil
