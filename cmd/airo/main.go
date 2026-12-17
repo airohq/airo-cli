@@ -14,6 +14,7 @@ import (
 
 	"github.com/airohq/airo-cli/internal/agent"
 	"github.com/airohq/airo-cli/internal/connection"
+	"github.com/airohq/airo-cli/internal/credentials"
 	"github.com/airohq/airo-cli/internal/generic"
 	"github.com/airohq/airo-cli/internal/login"
 	"github.com/airohq/airo-cli/internal/mcp"
@@ -94,6 +95,7 @@ supports list, get, describe, edit and delete.`,
 	addGroup("resource", "Resource Commands",
 		agent.NewCommand(flags),
 		connection.NewCommand(flags, func() string { return selection.Tenant }),
+		credentials.NewCommand(flags, func() string { return selection.Tenant }),
 		mcp.NewCommand(flags, func() string { return selection.Tenant }),
 		trigger.NewCommand(flags, func() string { return selection.Tenant }),
 		tunnel.NewCommand(flags),

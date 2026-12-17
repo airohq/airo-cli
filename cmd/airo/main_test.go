@@ -25,7 +25,7 @@ func TestHelpAndGlobalOptions(t *testing.T) {
 				"Advanced Commands:", "  apply ", "  completion ",
 				"Other Commands:", "  help ", "  options ", "  version ", "airo options"},
 			// Like kubectl's, the root's help lists no flags.
-			[]string{"--kubeconfig", "modelconfig", "credential", "airo [command]\n", "Flags:", "--output", "-h, --help"},
+			[]string{"--kubeconfig", "modelconfig", "  credential ", "airo [command]\n", "Flags:", "--output", "-h, --help"},
 		},
 		{
 			[]string{"agents", "list", "-h"},
@@ -188,7 +188,8 @@ func TestWritesHaveADryRun(t *testing.T) {
 		"airo project create": true, "airo tunnel": true, "airo tunnel create": true,
 		"airo create": true, "airo agent delete": true, "airo project delete": true,
 		"airo tenant delete": true, "airo tunnel delete": true,
-		"airo connection create": true, "airo connection delete": true,
+		"airo credentialrequest delete": true,
+		"airo connection create":        true, "airo connection delete": true,
 		"airo trigger create": true, "airo trigger delete": true,
 		"airo mcp create": true, "airo mcp delete": true,
 		"airo": true, // for airo KIND delete NAME
@@ -228,6 +229,7 @@ func TestGroupedNounsGroupEveryVerb(t *testing.T) {
 // basic commands name none (DESIGN.md#capabilities-and-solutions).
 func TestHelpNamesRequiredCapabilities(t *testing.T) {
 	want := map[string]string{
+		"airo credentialrequest": "credentials", "airo credentialrequest set": "credentials",
 		"airo agent":               "agents",
 		"airo agent create":        "agents",
 		"airo agent update":        "agents",
