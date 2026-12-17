@@ -1649,6 +1649,34 @@ and `airo mcp install` then asks you to remove it first.
 entry**, as JSON, for you to add to another agent that can run a command
 for its headers. airo then records nothing and updates nothing on a switch.
 
+## Supply credentials
+
+Required capabilities: credentials
+
+Run `airo credentialrequest list` in the selected tenant, then `airo credentialrequest setup acme-example`. Check the tenant and destination before filling in the requested fields. Passwords and keys stay hidden as you type. Repeat the command to rotate the credentials.
+
+For automation, pass `--from-stdin` and pipe a JSON object of field names and string values from your secret manager. The command replaces all requested fields together.
+
+## Model providers
+
+Required capabilities: agents, credentials
+
+Run `airo provider create` to choose a provider, then enter the key in the terminal or open the setup page. The command waits for model discovery. Choose Finish later or press Ctrl+C to keep the provider and resume with the command it prints. With redirected output, creation prints the next step without prompting. Pass `--wait` in a script to wait for readiness or `--wait=false` to skip the wait in the wizard. Set `--timeout` to change the five-minute wait.
+
+For example, to create an OpenAI provider in tenant `acme` and resume setup later, run
+
+```sh
+airo provider create openai --type OpenAI
+airo provider setup acme-openai
+airo modelconfig list
+```
+
+Run `airo provider setup NAME` again to rotate the key. It also accepts `--from-stdin` with a JSON object containing `apiKey`. Use `airo provider list` for tenant accounts and `airo provider get NAME -o yaml` to see discovery status.
+
+Choose `Anthropic`, `OpenAI` or `Jev` for a native account. For another service, use `--type OpenAICompatible --base-url https://example.com/v1`. The URL must include the API version path the service expects.
+
+Define aliases with `--alias name=id`. Without `--model`, agent creation selects the only provider or prompts for one. It then uses that provider's default alias, selects its only model or asks which one to use. Scripts pass `--model` for ambiguous choices.
+
 ## Develop
 
 ```sh
@@ -1692,15 +1720,3 @@ there, replace the secret, and delete the old key.
 ## License
 
 [MIT](LICENSE)
-
-## Supply credentials
-
-Run `airo credentials list` in the selected tenant, then `airo credentials set acme-example`. Check the destination before entering the requested fields. Run the same command to rotate them.
-
-For automation, pass `--from-stdin` and pipe a JSON object of field names and string values from your secret manager. The command replaces all requested fields together.
-
-## Model providers
-
-Run `airo provider create --type Anthropic` to create an account for the selected tenant. Supply the key with `airo credentials set` and the request name the command prints. For an OpenAI-compatible provider, pass `--type OpenAI` and `--base-url` with the HTTPS API base path.
-
-Use `airo provider list` for tenant accounts and `airo model list` for the project's ModelConfigs. Each provider can define aliases with `--alias name=id`. Without `--model`, agent creation selects the only provider or prompts for one. It then uses that provider's default alias, selects its only model or asks which one to use. Scripts pass `--model` for ambiguous choices.

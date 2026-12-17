@@ -156,6 +156,7 @@ func TestNamesComplete(t *testing.T) {
 // wait. delete has kubectl's --wait, for the resource to be gone.
 func TestCreatesHaveAWait(t *testing.T) {
 	waits := map[string]bool{
+		"airo provider create": true, "airo provider setup": true, "airo credentialrequest setup": true,
 		"airo agent create": true, "airo agent update": true,
 		"airo connection create": true, "airo connection install": true,
 		"airo trigger create": true, "airo mcp create": true,
@@ -230,8 +231,8 @@ func TestGroupedNounsGroupEveryVerb(t *testing.T) {
 // basic commands name none (DESIGN.md#capabilities-and-solutions).
 func TestHelpNamesRequiredCapabilities(t *testing.T) {
 	want := map[string]string{
-		"airo provider": "agents, credentials", "airo provider create": "agents, credentials", "airo model": "agents",
-		"airo credentialrequest": "credentials", "airo credentialrequest set": "credentials",
+		"airo provider": "agents, credentials", "airo provider create": "agents, credentials", "airo provider setup": "agents, credentials",
+		"airo credentialrequest": "credentials", "airo credentialrequest setup": "credentials",
 		"airo agent":               "agents",
 		"airo agent create":        "agents",
 		"airo agent update":        "agents",
