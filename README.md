@@ -708,6 +708,9 @@ The wizard normally selects the model first, then offers the harnesses
 that can use it. It takes a sole matching harness automatically. With
 `--harness`, the wizard limits providers and models to that harness.
 Create and update reject a known mismatch before saving the agent.
+Only models with current `Accepted=True` and `ResolvedRefs=True` conditions
+are available. Pass `--model` to see why a specific model is unavailable.
+With `--wait`, the CLI also reports compatibility failures from the controller.
 
 On a custom Harness, set the annotation `models.airohq.dev/api-formats`
 to a comma-separated list such as `messages,responses`. The CLI compares
@@ -1672,7 +1675,7 @@ For automation, pass `--from-stdin` and pipe a JSON object of field names and st
 
 Required capabilities: agents, credentials
 
-Run `airo provider create` to choose a provider, then enter the key in the terminal or open the setup page. The command waits for model discovery. Choose Finish later or press Ctrl+C to keep the provider and resume with the command it prints. With redirected output, creation prints the next step without prompting. Pass `--wait` in a script to wait for readiness or `--wait=false` to skip the wait in the wizard. Set `--timeout` to change the five-minute wait.
+Run `airo provider create` to choose a type from the cluster’s Provider schema, then enter the key in the terminal or open the setup page. The command waits for model discovery. Choose Finish later or press Ctrl+C to keep the provider and resume with the command it prints. With redirected output, creation prints the next step without prompting. Pass `--wait` in a script to wait for readiness or `--wait=false` to skip the wait in the wizard. Set `--timeout` to change the five-minute wait.
 
 For example, to create an OpenAI provider in tenant `acme` and resume setup later, run
 
@@ -1684,7 +1687,7 @@ airo modelconfig list
 
 Run `airo provider setup NAME` again to rotate the key. It also accepts `--from-stdin` with a JSON object containing `apiKey`. Use `airo provider list` for tenant accounts and `airo provider get NAME -o yaml` to see discovery status.
 
-Choose `Anthropic`, `OpenAI` or `Jev` for a native account. For another service, use `--type OpenAICompatible --base-url https://example.com/v1`. The URL must include the API version path the service expects.
+Choose `Anthropic`, `OpenAI` or `Typesafe` for a native account. For another service, use `--type OpenAICompatible --base-url https://example.com/v1`. The URL must include the API version path the service expects.
 
 Define aliases with `--alias name=id`. Without `--model`, agent creation selects the only provider or prompts for one. It then uses that provider's default alias, selects its only model or asks which one to use. Scripts pass `--model` for ambiguous choices.
 

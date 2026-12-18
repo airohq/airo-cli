@@ -10,6 +10,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/airohq/airo-cli/internal/choice"
+	"github.com/airohq/airo-cli/internal/ui"
 	"github.com/airohq/airo-cli/internal/wizard"
 )
 
@@ -17,6 +18,62 @@ const (
 	modelFormat    = "models.airohq.dev/api-format"
 	harnessFormats = "models.airohq.dev/api-formats"
 )
+
+func modelValidation(m *unstructured.Unstructured) error {
+	conditions, _, _ := unstructured.NestedSlice(m.Object, "status", "conditions")
+	var accepted, resolved bool
+	for _, item := range conditions {
+		c, _ := item.(map[string]any)
+		if c["type"] != "Accepted" && c["type"] != "ResolvedRefs" {
+			continue
+		}
+		if c["observedGeneration"] != m.GetGeneration() {
+			continue
+		}
+		if c["status"] == "False" {
+			why, _ := c["message"].(string)
+			if why == "" {
+				why, _ = c["reason"].(string)
+			}
+			return fmt.Errorf("model %s has %s=False: %s", m.GetName(), c["type"], ui.Text(why))
+		}
+		if c["status"] == "True" {
+			if c["type"] == "Accepted" {
+				accepted = true
+			} else {
+				resolved = true
+			}
+		}
+	}
+	if !accepted || !resolved {
+		return fmt.Errorf("validation pending for model %s, try again shortly", m.GetName())
+	}
+	return nil
+}
+
+func availableModels(items []unstructured.Unstructured, name string) ([]unstructured.Unstructured, error) {
+	if name != "" {
+		for i := range items {
+			if items[i].GetName() == name {
+				return items, modelValidation(&items[i])
+			}
+		}
+		// Preserve the full list for the unknown-name error.
+		return items, nil
+	}
+	var first error
+	available := slices.DeleteFunc(items, func(m unstructured.Unstructured) bool {
+		err := modelValidation(&m)
+		if first == nil {
+			first = err
+		}
+		return err != nil
+	})
+	if len(available) == 0 {
+		return nil, first
+	}
+	return available, nil
+}
 
 // Only exclude a pair when both resources declare their formats.
 func accepts(h, m *unstructured.Unstructured) bool {
@@ -93,7 +150,7 @@ func chooseRuntime(ctx context.Context, c client.Client, ns, harnessName, modelN
 		}
 		hs = []unstructured.Unstructured{*h}
 	}
-	ms, err := list(ctx, c, ns, models)
+	ms, err := listModels(ctx, c, ns, modelName)
 	if err != nil {
 		return nil, "", err
 	}

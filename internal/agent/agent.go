@@ -361,14 +361,26 @@ var (
 // choose honours an explicit name. The wizard offers the project's resources
 // with the default first. A script accepts the only choice or the default.
 func choose(ctx context.Context, c client.Client, ns string, k kindRef, name string, pick func(string, []string) (string, error)) (*unstructured.Unstructured, error) {
+	if k.gvk == modelConfigGVK {
+		items, err := listModels(ctx, c, ns, name)
+		if err != nil {
+			return nil, err
+		}
+		return chooseModel(items, "project "+ns, name, pick)
+	}
 	items, err := list(ctx, c, ns, k)
 	if err != nil {
 		return nil, err
 	}
-	if k.gvk == modelConfigGVK {
-		return chooseModel(items, "project "+ns, name, pick)
-	}
 	return choice.Choose(items, k.Kind, "project "+ns, name, pick)
+}
+
+func listModels(ctx context.Context, c client.Client, ns, name string) ([]unstructured.Unstructured, error) {
+	items, err := list(ctx, c, ns, models)
+	if err != nil {
+		return nil, err
+	}
+	return availableModels(items, name)
 }
 
 // list returns the project's resources of a kind.
@@ -451,7 +463,7 @@ func stateOf(a *unstructured.Unstructured) agentState {
 			s.ready = s.ready || (cond["type"] == "Ready" && current(cond, a.GetGeneration()))
 			continue
 		}
-		if s.reason == "" {
+		if s.reason == "" || (cond["type"] == "Compatible" && cond["status"] == "False" && current(cond, a.GetGeneration())) {
 			s.reason, _ = cond["message"].(string)
 		}
 		if cond["type"] != "Ready" && cond["status"] == "False" && current(cond, a.GetGeneration()) {

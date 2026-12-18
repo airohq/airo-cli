@@ -33,7 +33,13 @@ func harness(name, runtime string) *unstructured.Unstructured {
 }
 
 func model(name string) *unstructured.Unstructured {
-	return resource(modelConfigGVK, name, map[string]any{"model": name})
+	m := resource(modelConfigGVK, name, map[string]any{"model": name})
+	m.SetGeneration(1)
+	m.Object["status"] = map[string]any{"conditions": []any{
+		map[string]any{"type": "Accepted", "status": "True", "observedGeneration": int64(1)},
+		map[string]any{"type": "ResolvedRefs", "status": "True", "observedGeneration": int64(1)},
+	}}
+	return m
 }
 
 // created reads the Agent my-agent back from the cluster.

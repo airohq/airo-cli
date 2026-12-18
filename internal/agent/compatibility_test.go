@@ -79,3 +79,54 @@ func TestFormatMismatchBeforeSave(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestModelConditions(t *testing.T) {
+	for _, tc := range []struct {
+		kind, status string
+		gen          int64
+		want         string
+	}{
+		{"Accepted", "False", 1, "rejected"},
+		{"ResolvedRefs", "False", 1, "rejected"},
+		{"Accepted", "Unknown", 1, "pending"},
+		{"ResolvedRefs", "True", 2, "pending"},
+		{"Accepted", "False", 2, "pending"},
+	} {
+		bad := model("bad")
+		conditions := bad.Object["status"].(map[string]any)["conditions"].([]any)
+		for _, v := range conditions {
+			c := v.(map[string]any)
+			if c["type"] == tc.kind {
+				c["status"] = tc.status
+				c["message"] = "rejected"
+				c["observedGeneration"] = tc.gen
+			}
+		}
+		c := fake.NewClientBuilder().WithObjects(harness("general", "kagent"), bad, model("good")).Build()
+		if _, err := run(t, c, options{model: "bad"}); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%v: %v", tc, err)
+		}
+		if _, err := run(t, c, options{}); err != nil {
+			t.Fatal(err)
+		}
+		s, _ := settingsOf(created(t, c))
+		if s.model != "good" {
+			t.Fatal(s)
+		}
+		if err := update(t.Context(), io.Discard, c, "team", "my-agent", changes{model: ptr("bad")}, nil, nil); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%v: %v", tc, err)
+		}
+	}
+	pending := model("pending")
+	delete(pending.Object, "status")
+	if err := modelValidation(pending); err == nil || !strings.Contains(err.Error(), "pending") {
+		t.Fatal(err)
+	}
+}
+
+func TestCompatibilityReasonBeforeReadyMessage(t *testing.T) {
+	s := stateOf(withConditions(condition("Ready", "False", "blocked"), condition("Compatible", "False", "unsupported provider")))
+	if !s.refused || s.reason != "unsupported provider" {
+		t.Fatal(s)
+	}
+}

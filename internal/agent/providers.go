@@ -1,11 +1,14 @@
 package agent
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"os/signal"
+	"slices"
 	"sort"
 	"strings"
 
@@ -13,6 +16,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
+	"k8s.io/client-go/discovery"
+	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/airohq/airo-cli/internal/await"
@@ -70,6 +75,39 @@ func chooseModel(items []unstructured.Unstructured, where, name string, pick cho
 	}
 	return choice.Choose(candidates, kind, provider, "", pick)
 }
+
+// Kubernetes publishes CRD schemas through OpenAPI without requiring access to CRD objects.
+func providerTypes(ctx context.Context, cfg *rest.Config) ([]string, error) {
+	d, err := discovery.NewDiscoveryClientForConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	gvk := credentials.ProviderKind
+	data, err := d.RESTClient().Get().AbsPath("/openapi/v3/apis/"+gvk.GroupVersion().String()).SetHeader("Accept", "application/json").DoRaw(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read Provider schema: %w", err)
+	}
+	var doc struct {
+		Components struct{ Schemas map[string]map[string]any }
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return nil, fmt.Errorf("decode Provider schema: %w", err)
+	}
+	for _, schema := range doc.Components.Schemas {
+		refs, _, _ := unstructured.NestedSlice(schema, "x-kubernetes-group-version-kind")
+		for _, ref := range refs {
+			v, _ := ref.(map[string]any)
+			if v["group"] == gvk.Group && v["version"] == gvk.Version && v["kind"] == gvk.Kind {
+				types, _, _ := unstructured.NestedStringSlice(schema, "properties", "spec", "properties", "type", "enum")
+				if len(types) > 0 {
+					return types, nil
+				}
+			}
+		}
+	}
+	return nil, errors.New("the cluster's Provider schema does not list spec.type values")
+}
+
 func NewProviderCommand(flags *genericclioptions.ConfigFlags, tenant func() string) *cobra.Command {
 	cmd := &cobra.Command{Use: "provider", Aliases: []string{"providers"}, Short: "Manage tenant model providers"}
 	generic.Own(cmd, credentials.ProviderKind.GroupKind())
@@ -87,12 +125,19 @@ func NewProviderCommand(flags *genericclioptions.ConfigFlags, tenant func() stri
 		defer stop()
 		c.SetContext(ctx)
 		w := wizard.WithHeader(c, "Creating provider in tenant "+ui.Text(t))
+		cfg, err := flags.ToRESTConfig()
+		if err != nil {
+			return err
+		}
+		types, err := providerTypes(ctx, cfg)
+		if err != nil {
+			return err
+		}
 		if kind == "" {
 			if w == nil {
-				return errors.New("pass `--type` with Anthropic, OpenAI, OpenAICompatible or Jev")
+				return fmt.Errorf("pass `--type` with one of %s", strings.Join(types, ", "))
 			}
-			var err error
-			kind, err = w.Pick("provider type", []string{"Anthropic", "OpenAI", "OpenAICompatible", "Jev"})
+			kind, err = w.Pick("provider type", types)
 			if wizard.Canceled(err) || ctx.Err() != nil {
 				ui.Next(c.ErrOrStderr(), "No provider created. Start again with:", "airo provider create")
 				return nil
@@ -100,6 +145,9 @@ func NewProviderCommand(flags *genericclioptions.ConfigFlags, tenant func() stri
 			if err != nil {
 				return err
 			}
+		}
+		if !slices.Contains(types, kind) {
+			return fmt.Errorf("unknown provider type %q, choose one of %s", kind, strings.Join(types, ", "))
 		}
 		if kind == "OpenAICompatible" && base == "" && w != nil {
 			var err error
@@ -121,10 +169,6 @@ func NewProviderCommand(flags *genericclioptions.ConfigFlags, tenant func() stri
 		}
 		if !strings.HasPrefix(n, t+"-") {
 			n = t + "-" + n
-		}
-		cfg, err := flags.ToRESTConfig()
-		if err != nil {
-			return err
 		}
 		cl, err := client.New(cfg, client.Options{})
 		if err != nil {
@@ -164,7 +208,7 @@ func NewProviderCommand(flags *genericclioptions.ConfigFlags, tenant func() stri
 		return credentials.Setup(c, cl, p, t, true, false, waiting)
 	}}
 	create.Example = "  airo provider create openai --type OpenAI\n  airo provider create local --type OpenAICompatible --base-url https://example.com/v1"
-	create.Flags().StringVar(&kind, "type", "", "Anthropic, OpenAI, OpenAICompatible or Jev")
+	create.Flags().StringVar(&kind, "type", "", "Account type from the cluster’s Provider schema")
 	create.Flags().StringVar(&base, "base-url", "", "HTTPS API base URL (required for OpenAICompatible)")
 	create.Flags().StringVar(&ref, "credential-request", "", "Independent credential request name")
 	create.Flags().StringToStringVar(&aliases, "alias", nil, "Alias and upstream ID (name=id)")
@@ -186,13 +230,10 @@ func validateProvider(kind, base string) error {
 		if base != "" {
 			return errors.New("use `--type OpenAICompatible` for a custom OpenAI endpoint")
 		}
-	case "Jev":
+	case "Typesafe":
 		if base != "" {
-			return errors.New("Jev uses the TypeSafe endpoint, omit `--base-url`")
+			return errors.New("Typesafe has a fixed endpoint, omit `--base-url`")
 		}
-	case "Anthropic":
-	default:
-		return errors.New("pass `--type` with Anthropic, OpenAI, OpenAICompatible or Jev")
 	}
 	if base != "" {
 		u, err := url.Parse(base)
