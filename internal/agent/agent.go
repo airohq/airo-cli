@@ -241,10 +241,6 @@ func create(ctx context.Context, out io.Writer, c client.Client, ns, name string
 		}
 	}
 
-	var pick func(string, []string) (string, error)
-	if w != nil {
-		pick = w.Pick
-	}
 	var substrate map[string]any
 	harnessRuntime := runtimeBYO
 	if o.local {
@@ -256,27 +252,17 @@ func create(ctx context.Context, out io.Writer, c client.Client, ns, name string
 			return err
 		}
 		o.harness = name
+		if o.model != "" {
+			if _, err := choose(ctx, c, ns, models, o.model, nil); err != nil {
+				return err
+			}
+		}
 	} else {
-		h, err := choose(ctx, c, ns, harnesses, o.harness, pick)
+		h, model, err := chooseRuntime(ctx, c, ns, o.harness, o.model, w)
 		if err != nil {
 			return err
 		}
-		o.harness, harnessRuntime = h.GetName(), runtime(h)
-	}
-	// A Harness with its own image may need no model. The others do.
-	useModel := o.model != "" || harnessRuntime != runtimeBYO
-	if w != nil && !o.local && !useModel {
-		useModel, err = w.Confirm("Choose a project model for this harness?", false)
-		if err != nil {
-			return err
-		}
-	}
-	if useModel {
-		model, err := choose(ctx, c, ns, models, o.model, pick)
-		if err != nil {
-			return err
-		}
-		o.model = model.GetName()
+		o.harness, harnessRuntime, o.model = h.GetName(), runtime(h), model
 	}
 	if w != nil && len(o.mcps) == 0 {
 		if mcps, err = askMCPs(ctx, w, c, ns); err != nil {
