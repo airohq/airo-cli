@@ -216,14 +216,16 @@ func askChanges(ctx context.Context, w *wizard.Wizard, c client.Client, ns, name
 		return ch, err
 	}
 
+	var selected *unstructured.Unstructured
 	harnessRuntime := ""
 	if local {
 		w.Note(fmt.Sprintf("  harness: %s, the relay of this local agent", cur.harness))
 	} else {
-		h, err := pickCurrent(ctx, w, c, ns, harnesses, cur.harness)
+		h, err := pickCurrent(ctx, w, c, ns, harnesses, cur.harness, nil)
 		if err != nil {
 			return ch, err
 		}
+		selected = h
 		next.harness, harnessRuntime = h.GetName(), runtime(h)
 	}
 	// A harness that runs its own image may do without a model.
@@ -234,7 +236,7 @@ func askChanges(ctx context.Context, w *wizard.Wizard, c client.Client, ns, name
 		}
 	}
 	if useModel {
-		m, err := pickCurrent(ctx, w, c, ns, models, cur.model)
+		m, err := pickCurrent(ctx, w, c, ns, models, cur.model, selected)
 		if err != nil {
 			return ch, err
 		}
@@ -257,10 +259,16 @@ func askChanges(ctx context.Context, w *wizard.Wizard, c client.Client, ns, name
 
 // pickCurrent offers the project's items of a kind with the current one
 // marked, which Enter keeps.
-func pickCurrent(ctx context.Context, w *wizard.Wizard, c client.Client, ns string, k kindRef, current string) (*unstructured.Unstructured, error) {
+func pickCurrent(ctx context.Context, w *wizard.Wizard, c client.Client, ns string, k kindRef, current string, selected *unstructured.Unstructured) (*unstructured.Unstructured, error) {
 	items, err := list(ctx, c, ns, k)
 	if err != nil {
 		return nil, err
+	}
+	if selected != nil {
+		items, err = matchingModels(items, []unstructured.Unstructured{*selected})
+		if err != nil {
+			return nil, err
+		}
 	}
 	if len(items) == 0 {
 		return nil, fmt.Errorf("project %s has no %s, and %s", ns, k.Noun, k.Missing)
@@ -289,23 +297,35 @@ func pickCurrent(ctx context.Context, w *wizard.Wizard, c client.Client, ns stri
 	return nil, fmt.Errorf("no %s chosen", k.Noun)
 }
 
+// Validate the resulting pair on every retry, including the side the user kept.
+func validateRuntime(ctx context.Context, c client.Client, ns string, after settings, local bool) error {
+	if local {
+		if after.model == "" {
+			return nil
+		}
+		_, err := choose(ctx, c, ns, models, after.model, nil)
+		return err
+	}
+	h, err := choose(ctx, c, ns, harnesses, after.harness, nil)
+	if err != nil {
+		return err
+	}
+	if after.model == "" {
+		if runtime(h) == runtimeBYO {
+			return nil
+		}
+		return fmt.Errorf("harness %s runs %s, which needs a model: keep one or name another with `--model`", h.GetName(), runtime(h))
+	}
+	m, err := choose(ctx, c, ns, models, after.model, nil)
+	if err != nil {
+		return err
+	}
+	return checkPair(h, m)
+}
+
 // update changes the Agent's settings that ch names, and only those, then
 // waits until the cluster runs the changed Agent.
 func update(ctx context.Context, out io.Writer, c client.Client, ns, name string, ch changes, w *wizard.Wizard, wait *await.Options) error {
-	if ch.harness != nil {
-		h, err := choose(ctx, c, ns, harnesses, *ch.harness, nil)
-		if err != nil {
-			return err
-		}
-		if ch.model != nil && *ch.model == "" && runtime(h) != runtimeBYO {
-			return fmt.Errorf("harness %s runs %s, which needs a model: keep one or name another with `--model`", h.GetName(), runtime(h))
-		}
-	}
-	if ch.model != nil && *ch.model != "" {
-		if _, err := choose(ctx, c, ns, models, *ch.model, nil); err != nil {
-			return err
-		}
-	}
 	var (
 		a       *unstructured.Unstructured
 		before  settings
@@ -326,6 +346,12 @@ func update(ctx context.Context, out io.Writer, c client.Client, ns, name string
 		}
 		if changed = applyChanges(a, ch); !changed {
 			return nil
+		}
+		if ch.harness != nil || ch.model != nil {
+			after, _ := settingsOf(a)
+			if err := validateRuntime(ctx, c, ns, after, local); err != nil {
+				return err
+			}
 		}
 		if err := c.Update(ctx, a); err != nil {
 			// Wrapped, a conflict is still one to retry.

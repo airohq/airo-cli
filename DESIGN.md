@@ -117,9 +117,10 @@ tunnel 3000` serves a local port. A bare `airo agent` shows its resource command
   `--agent`, `airo chat` takes the project's only agent, then the one marked
   as default with the annotation `airohq.dev/default-agent: "true"`, then
   shows a picker. Where nobody can answer, such as in a script, it stops and
-  lists the names. The agent creation wizard shows the harness and applicable
-  model choices, including a sole option. Its picker starts on the default
-  marked by `airohq.dev/default-harness` or `airohq.dev/default-model`.
+  lists the names. The agent creation wizard asks for the model
+  before the harness unless the user names a harness or can skip the model.
+  It excludes known API format mismatches, takes a sole matching harness
+  and highlights the compatible default when several remain.
   Scripts use the only choice or the annotated default.
 - **A default is an annotation on the resource, and the newest default
   wins.** Wherever a kind can be marked as the default, the mark is an

@@ -704,6 +704,17 @@ selected name stays beside the question as the wizard continues. Plain
 terminals show numbered choices. A project default appears first and is marked `(default)`.
 Passing `--harness` or `--model` supplies that choice directly.
 
+The wizard normally selects the model first, then offers the harnesses
+that can use it. It takes a sole matching harness automatically. With
+`--harness`, the wizard limits providers and models to that harness.
+Create and update reject a known mismatch before saving the agent.
+
+On a custom Harness, set the annotation `models.airohq.dev/api-formats`
+to a comma-separated list such as `messages,responses`. The CLI compares
+it with `models.airohq.dev/api-format` on each ModelConfig. If either
+annotation is absent or blank, the choice stays available. A match does
+not guarantee the model supports every feature the agent needs.
+
 A harness that runs its own image (`byo`) lets you skip the model or choose
 one. The wizard then asks for skills, one at a time, until an empty answer.
 Each answer is a skill's source, or words to search for, as in the wizard
