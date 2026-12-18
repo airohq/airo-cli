@@ -708,6 +708,9 @@ The wizard normally selects the model first, then offers the harnesses
 that can use it. It takes a sole matching harness automatically. With
 `--harness`, the wizard limits providers and models to that harness.
 Create and update reject a known mismatch before saving the agent.
+Only models with current `Accepted=True` and `ResolvedRefs=True` conditions
+are available. Pass `--model` to see why a specific model is unavailable.
+With `--wait`, the CLI also reports compatibility failures from the controller.
 
 On a custom Harness, set the annotation `models.airohq.dev/api-formats`
 to a comma-separated list such as `messages,responses`. The CLI compares
@@ -1672,7 +1675,7 @@ For automation, pass `--from-stdin` and pipe a JSON object of field names and st
 
 Required capabilities: agents, credentials
 
-Run `airo provider create` to choose a provider, then enter the key in the terminal or open the setup page. The command waits for model discovery. Choose Finish later or press Ctrl+C to keep the provider and resume with the command it prints. With redirected output, creation prints the next step without prompting. Pass `--wait` in a script to wait for readiness or `--wait=false` to skip the wait in the wizard. Set `--timeout` to change the five-minute wait.
+Run `airo provider create` to choose a type from the cluster’s Provider schema, then enter the key in the terminal or open the setup page. The command waits for model discovery. Choose Finish later or press Ctrl+C to keep the provider and resume with the command it prints. With redirected output, creation prints the next step without prompting. Pass `--wait` in a script to wait for readiness or `--wait=false` to skip the wait in the wizard. Set `--timeout` to change the five-minute wait.
 
 For example, to create an OpenAI provider in tenant `acme` and resume setup later, run
 

@@ -264,6 +264,12 @@ func pickCurrent(ctx context.Context, w *wizard.Wizard, c client.Client, ns stri
 	if err != nil {
 		return nil, err
 	}
+	if k.gvk == modelConfigGVK {
+		items, err = availableModels(items, "")
+		if err != nil {
+			return nil, err
+		}
+	}
 	if selected != nil {
 		items, err = matchingModels(items, []unstructured.Unstructured{*selected})
 		if err != nil {
