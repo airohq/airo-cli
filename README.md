@@ -1687,7 +1687,7 @@ airo modelconfig list
 
 Run `airo provider setup NAME` again to rotate the key. It also accepts `--from-stdin` with a JSON object containing `apiKey`. Use `airo provider list` for tenant accounts and `airo provider get NAME -o yaml` to see discovery status.
 
-Choose `Anthropic`, `OpenAI` or `Jev` for a native account. For another service, use `--type OpenAICompatible --base-url https://example.com/v1`. The URL must include the API version path the service expects.
+Choose `Anthropic`, `OpenAI` or `Typesafe` for a native account. For another service, use `--type OpenAICompatible --base-url https://example.com/v1`. The URL must include the API version path the service expects.
 
 Define aliases with `--alias name=id`. Without `--model`, agent creation selects the only provider or prompts for one. It then uses that provider's default alias, selects its only model or asks which one to use. Scripts pass `--model` for ambiguous choices.
 

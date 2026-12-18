@@ -51,8 +51,8 @@ func TestProviderTypes(t *testing.T) {
 		kind, base string
 		valid      bool
 	}{
-		{"OpenAI", "", true}, {"Anthropic", "", true}, {"Jev", "", true},
-		{"Jev", "https://example.com", false}, {"OpenAI", "https://example.com", false},
+		{"OpenAI", "", true}, {"Anthropic", "", true}, {"Typesafe", "", true},
+		{"Typesafe", "https://example.com", false}, {"OpenAI", "https://example.com", false},
 		{"OpenAICompatible", "", false}, {"OpenAICompatible", "http://example.com", false},
 		{"OpenAICompatible", "https://example.com/v1", true},
 	} {

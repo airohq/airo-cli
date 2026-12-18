@@ -230,9 +230,9 @@ func validateProvider(kind, base string) error {
 		if base != "" {
 			return errors.New("use `--type OpenAICompatible` for a custom OpenAI endpoint")
 		}
-	case "Jev":
+	case "Typesafe":
 		if base != "" {
-			return errors.New("Jev uses the TypeSafe endpoint, omit `--base-url`")
+			return errors.New("Typesafe has a fixed endpoint, omit `--base-url`")
 		}
 	}
 	if base != "" {
