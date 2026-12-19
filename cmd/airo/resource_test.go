@@ -222,3 +222,38 @@ func TestResourceDescribe(t *testing.T) {
 		})
 	}
 }
+
+// Explain reads the published schema even when there are no instances to get.
+func TestExplainField(t *testing.T) {
+	discovery := resourceDiscovery()
+	discovery.HandleFunc("/openapi/v3", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"paths":{"apis/example.test/v1":{"serverRelativeURL":"/openapi/v3/apis/example.test/v1"}}}`)
+	})
+	discovery.HandleFunc("/openapi/v3"+testResourceAPI, func(w http.ResponseWriter, r *http.Request) {
+		const gvk = `{"group":"example.test","version":"v1","kind":"Widget"}`
+		io.WriteString(w, `{
+			"paths":{"/apis/example.test/v1/widgets":{"get":{"x-kubernetes-group-version-kind":`+gvk+`}}},
+			"components":{"schemas":{"Widget":{
+				"type":"object","x-kubernetes-group-version-kind":[`+gvk+`],
+				"properties":{"spec":{"type":"object","properties":{
+					"size":{"type":"integer","description":"The width in pixels."}
+				}}}
+			}}}
+		}`)
+	})
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		discovery.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	root := newRoot()
+	var out bytes.Buffer
+	root.SetOut(&out)
+	root.SetArgs([]string{"--kubeconfig", identityConfig(t, server.URL), "--cache-dir", t.TempDir(), "explain", "widget.spec.size"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "The width in pixels.") {
+		t.Fatalf("missing field description in %q", out.String())
+	}
+}

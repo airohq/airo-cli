@@ -56,6 +56,7 @@ func TestShortNamesRunTheOwningCommand(t *testing.T) {
 			// An Agent of another group is not airo agent's.
 			"agents                                  example.test/v1               true         Agent\n",
 		}, "airo agent"},
+		{"explain completes kinds", []string{"__completeNoDesc", "explain", "wid"}, []string{"widget\n", "widgets\n"}, "tunnels"},
 		{"completion after a short name", []string{"__completeNoDesc", "tun", "cr"}, []string{"create\n"}, "is a kind"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
