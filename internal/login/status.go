@@ -40,7 +40,7 @@ func NewWhoamiCommand(flags *genericclioptions.ConfigFlags) *cobra.Command {
 		Use:   "whoami",
 		Short: "Show your account, username, tenants and groups",
 		Long: `Whoami asks the Kubernetes API for your authenticated user and groups,
-like kubectl auth whoami. Tenant names come from customer:<tenant> groups.
+like kubectl auth whoami. Tenant names come from tenant:<tenant> groups.
 All memberships are shown when there is more than one; none is shown when
 there is no customer group, such as for a platform admin.`,
 		Example: `  airo whoami`,
@@ -137,12 +137,12 @@ func currentUser(ctx context.Context, cfg *rest.Config) (authenticationv1.UserIn
 	return me.Status.UserInfo, nil
 }
 
-// tenantsOf reads the platform's customer groups, not the project name:
+// tenantsOf reads the platform's tenant groups, not the project name:
 // project names need not start with the tenant, and a user can have several.
 func tenantsOf(groups []string) []string {
 	var names []string
 	for _, group := range groups {
-		if name, ok := strings.CutPrefix(group, customerGroupPrefix); ok && name != "" && !slices.Contains(names, name) {
+		if name, ok := strings.CutPrefix(group, tenantGroupPrefix); ok && name != "" && !slices.Contains(names, name) {
 			names = append(names, name)
 		}
 	}

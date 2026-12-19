@@ -25,9 +25,9 @@ import (
 
 const (
 	execAPIVersion = "client.authentication.k8s.io/v1"
-	// A customer's people are in the group customer:<tenant>, and the
+	// A customer's people are in the group tenant:<tenant>, and the
 	// tenant's first project is <tenant>-default.
-	customerGroupPrefix  = "customer:"
+	tenantGroupPrefix    = "tenant:"
 	defaultProjectSuffix = "-default"
 	// defaultContext is the context of a first sign-in.
 	defaultContext = "airo"

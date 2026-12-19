@@ -57,7 +57,7 @@ func TestOIDCFrom(t *testing.T) {
 }
 
 func TestDefaultProject(t *testing.T) {
-	if got := defaultProject([]string{"system:authenticated", "customer:acme", "customer:other"}); got != "acme-default" {
+	if got := defaultProject([]string{"system:authenticated", "tenant:acme", "tenant:other"}); got != "acme-default" {
 		t.Errorf("defaultProject = %q", got)
 	}
 	if got := defaultProject([]string{"platform-admins"}); got != "" {

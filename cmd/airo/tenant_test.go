@@ -21,7 +21,7 @@ func TestTenantView(t *testing.T) {
 		wantErr     string
 	}{
 		{
-			name: "membership regardless of project", args: []string{"tenant", "view", "-n", "unrelated"}, groups: []string{"customer:acme"}, token: "customer-token", owner: "acme",
+			name: "membership regardless of project", args: []string{"tenant", "view", "-n", "unrelated"}, groups: []string{"tenant:acme"}, token: "customer-token", owner: "acme",
 			labels: map[string]string{
 				"solutions.airohq.dev/adlc":       "true",
 				"solutions.airohq.dev/preview":    "true",
@@ -49,7 +49,7 @@ func TestTenantView(t *testing.T) {
 		},
 		{
 			name: "several memberships", args: []string{"tenant", "view", "--context", "multi"}, token: "multi-token",
-			groups: []string{"customer:acme", "customer:other"}, wantErr: "several tenants (acme, other): name one, as in `airo tenant view NAME`",
+			groups: []string{"tenant:acme", "tenant:other"}, wantErr: "several tenants (acme, other): name one, as in `airo tenant view NAME`",
 		},
 		{
 			name: "tenant read denied", args: []string{"tenant", "view", "other"}, token: "customer-token", owner: "other",

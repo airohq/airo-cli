@@ -38,7 +38,7 @@ func TestTenantProjectsAcrossInvocations(t *testing.T) {
 		}
 		switch {
 		case r.URL.Path == "/apis/authentication.k8s.io/v1/selfsubjectreviews":
-			io.WriteString(w, `{"apiVersion":"authentication.k8s.io/v1","kind":"SelfSubjectReview","status":{"userInfo":{"username":"user","groups":["customer:acme","customer:beta"]}}}`)
+			io.WriteString(w, `{"apiVersion":"authentication.k8s.io/v1","kind":"SelfSubjectReview","status":{"userInfo":{"username":"user","groups":["tenant:acme","tenant:beta"]}}}`)
 		case r.URL.Path == "/apis/capsule.clastix.io/v1beta2/tenants":
 			io.WriteString(w, `{"apiVersion":"capsule.clastix.io/v1beta2","kind":"TenantList","items":[{"metadata":{"name":"new"}},{"metadata":{"name":"acme"}},{"metadata":{"name":"beta"}}]}`)
 		case strings.HasPrefix(r.URL.Path, "/apis/capsule.clastix.io/v1beta2/tenants/"):
