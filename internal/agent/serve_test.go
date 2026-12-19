@@ -507,3 +507,23 @@ func TestLocalCreateOwnsEachChildAndRollsBackOnFailure(t *testing.T) {
 		})
 	}
 }
+
+// A relay runs on the WorkerPool of the project's default Harness, also when
+// that pool is in another namespace, such as the tenant's platform layer.
+func TestLocalRelayKeepsTheWorkerPoolNamespace(t *testing.T) {
+	for _, namespace := range []string{"", "team-platform"} {
+		base := relayBase()
+		want := map[string]any{"name": "pool"}
+		if namespace != "" {
+			want["namespace"] = namespace
+			base.Object["spec"].(map[string]any)["substrate"].(map[string]any)["workerPoolRef"] = map[string]any{"name": "pool", "namespace": namespace}
+		}
+		substrate, err := localSubstrate(t.Context(), fake.NewClientBuilder().WithObjects(base).Build(), "team")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := substrate["workerPoolRef"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("workerPoolRef = %v, want %v", got, want)
+		}
+	}
+}
