@@ -1035,7 +1035,8 @@ creates the Agent first, then its same-name private Tunnel, EgressPolicy and
 Harness, and the Role and RoleBinding for project sessions to call this Tunnel.
 Each child has the Agent as its sole owner. The Role is named after the Agent UID
 so its binding can grant only that Tunnel's `call` permission. The relay uses
-the worker pool and snapshot location of the project's default or only Harness.
+the worker pool, in whichever namespace it is, and the snapshot location of the
+project's default or only Harness.
 
 ```sh
 airo agent create reviewer --local --prompt "You review pull requests."

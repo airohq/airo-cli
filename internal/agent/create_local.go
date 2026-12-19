@@ -38,7 +38,13 @@ func localSubstrate(ctx context.Context, c client.Client, ns string) (map[string
 	if pool == "" || location == "" {
 		return nil, fmt.Errorf("Harness %s/%s needs spec.substrate.workerPoolRef.name and spec.substrate.snapshotPolicy.location for a local relay", ns, h.GetName())
 	}
-	return map[string]any{"workerPoolRef": map[string]any{"name": pool}, "snapshotPolicy": map[string]any{"location": location}}, nil
+	ref := map[string]any{"name": pool}
+	// The pool can be in another namespace, such as the tenant's platform
+	// layer, and the relay must run on the same one.
+	if namespace := detailString(h.Object, "spec", "substrate", "workerPoolRef", "namespace"); namespace != "" {
+		ref["namespace"] = namespace
+	}
+	return map[string]any{"workerPoolRef": ref, "snapshotPolicy": map[string]any{"location": location}}, nil
 }
 
 func provisionLocalRelay(ctx context.Context, c client.Client, a *unstructured.Unstructured, substrate map[string]any) (err error) {
