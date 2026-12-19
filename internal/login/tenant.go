@@ -75,7 +75,7 @@ name it shows the selected tenant, or your only one.`,
 			return showTenant(cmd.Context(), cmd.OutOrStdout(), flags, name)
 		},
 	}
-	ui.AddCommandGroup(cmd, "tenant", "Tenant Commands", view)
+	ui.AddCommandGroup(cmd, "tenant", "Tenant Commands", view, newTenantCreate(flags))
 	verbs := generic.Commands(flags, cmd.Name())
 	for _, verb := range verbs {
 		if verb.Name() == "list" {

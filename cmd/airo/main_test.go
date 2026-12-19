@@ -156,6 +156,7 @@ func TestNamesComplete(t *testing.T) {
 // wait. delete has kubectl's --wait, for the resource to be gone.
 func TestCreatesHaveAWait(t *testing.T) {
 	waits := map[string]bool{
+		"airo tenant create":   true,
 		"airo provider create": true, "airo provider setup": true, "airo credentialrequest setup": true,
 		"airo agent create": true, "airo agent update": true,
 		"airo connection create": true, "airo connection install": true,
@@ -188,7 +189,7 @@ func TestWritesHaveADryRun(t *testing.T) {
 		"airo agent mcp add": true, "airo agent mcp remove": true,
 		"airo project create": true, "airo tunnel": true, "airo tunnel create": true,
 		"airo create": true, "airo agent delete": true, "airo project delete": true,
-		"airo tenant delete": true, "airo tunnel delete": true,
+		"airo tenant create": true, "airo tenant delete": true, "airo tunnel delete": true,
 		"airo provider delete": true, "airo provider create": true,
 		"airo credentialrequest delete": true,
 		"airo connection create":        true, "airo connection delete": true,

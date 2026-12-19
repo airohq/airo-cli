@@ -110,6 +110,9 @@ names it `admin` instead, and a later `airo login --name NAME` renames it.
 Signing in again without `--name` keeps the name. Another person's account
 keeps its name: choose another one.
 
+Platform admins can create a tenant through the Kubernetes API. Creating
+one does not give anyone membership or change the current project.
+
 **Each tenant your account belongs to is added**, and each remembers its
 project. With several, `airo login` asks which one to work in, with the last
 one marked. In scripts, use `airo login --tenant NAME`; without a terminal, a
