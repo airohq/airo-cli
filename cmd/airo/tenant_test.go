@@ -99,3 +99,100 @@ func TestTenantView(t *testing.T) {
 		})
 	}
 }
+
+func TestTenantCreate(t *testing.T) {
+	const api = "/apis/capsule.clastix.io/v1beta2"
+	for _, tt := range []struct {
+		name               string
+		flags              []string
+		wantPost, wantWait bool
+		wantErr            string
+	}{
+		{"defaults", []string{"--wait"}, true, true, ""},
+		{"no wait", nil, true, false, ""},
+		{"wrong owner", []string{"--wait"}, true, true, "belongs to tenant other"},
+		{"server preview", []string{"--dry-run=server", "--capability", "agents,credentials", "-o", "json", "--wait"}, true, false, ""},
+		{"client preview", []string{"--dry-run=client", "-o", "yaml"}, false, false, ""},
+		{"customer denied", nil, true, false, "forbidden"},
+		{"invalid timeout", []string{"--timeout", "0s"}, false, false, "--timeout"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			discovery := resourceDiscovery()
+			var post, project, platform bool
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.Method + " " + r.URL.Path {
+				case "GET " + api:
+					w.Write([]byte(`{"kind":"APIResourceList","groupVersion":"capsule.clastix.io/v1beta2","resources":[{"name":"tenants","kind":"Tenant","namespaced":false,"verbs":["create"]}]}`))
+				case "POST " + api + "/tenants":
+					post = true
+					if tt.wantErr == "forbidden" {
+						w.WriteHeader(http.StatusForbidden)
+						w.Write([]byte(`{"apiVersion":"v1","kind":"Status","status":"Failure","reason":"Forbidden","message":"forbidden","code":403}`))
+						return
+					}
+					var obj map[string]any
+					if err := json.NewDecoder(r.Body).Decode(&obj); err != nil {
+						t.Error(err)
+						return
+					}
+					meta := obj["metadata"].(map[string]any)
+					if meta["name"] != "acme" || obj["spec"] != nil || meta["namespace"] != nil {
+						t.Errorf("unexpected tenant %v", obj)
+					}
+					if tt.name == "server preview" {
+						labels := meta["labels"].(map[string]any)
+						if r.URL.Query().Get("dryRun") != "All" || len(labels) != 2 || labels["capabilities.airohq.dev/agents"] != "true" || labels["capabilities.airohq.dev/credentials"] != "true" {
+							t.Errorf("unexpected preview %v %v", r.URL, labels)
+						}
+					} else if meta["labels"] != nil || r.URL.Query().Has("dryRun") {
+						t.Errorf("unexpected defaults %v %v", r.URL, obj)
+					}
+					json.NewEncoder(w).Encode(obj)
+				case "GET /api/v1/namespaces/acme-default", "GET /api/v1/namespaces/acme-platform":
+					owner := "acme"
+					if strings.HasSuffix(r.URL.Path, "-platform") {
+						platform = true
+						owner = "platform"
+						if tt.name == "wrong owner" {
+							owner = "other"
+						}
+					} else {
+						project = true
+					}
+					json.NewEncoder(w).Encode(map[string]any{
+						"apiVersion": "v1", "kind": "Namespace",
+						"metadata": map[string]any{
+							"name":   strings.TrimPrefix(r.URL.Path, "/api/v1/namespaces/"),
+							"labels": map[string]string{"capsule.clastix.io/tenant": owner},
+						},
+						"status": map[string]string{"phase": "Active"},
+					})
+				default:
+					discovery.ServeHTTP(w, r)
+				}
+			}))
+			t.Cleanup(server.Close)
+			args := append([]string{"tenant", "create", "acme"}, tt.flags...)
+			out, err := runIdentityCommand(t, identityConfig(t, server.URL), args...)
+			server.Close()
+			if post != tt.wantPost || project != tt.wantWait || platform != tt.wantWait {
+				t.Errorf("post %v project %v platform %v", post, project, platform)
+			}
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("got %v, want %s", err, tt.wantErr)
+				}
+			} else if err != nil || !strings.Contains(out, "acme") {
+				t.Fatalf("output %q, err %v", out, err)
+			}
+		})
+	}
+}
+
+func TestTenantCreateHidden(t *testing.T) {
+	out, err := runIdentityCommand(t, identityConfig(t, "https://example.test"), "tenant", "--help")
+	if err != nil || strings.Contains(out, "create") || !strings.Contains(out, "view") {
+		t.Fatalf("help %q, err %v", out, err)
+	}
+}
