@@ -88,7 +88,7 @@ and confirm the code ABCD-EFGH
 Signed in as anna@example.com
 Tenant:  acme
 Project: acme-default
-  groups:    customer:acme
+  groups:    tenant-users, tenant:acme
 ```
 
 You work as an **account**, in a **tenant**, in a **project**:
@@ -283,12 +283,12 @@ airo whoami
 Account:   anna@example.com
 Username:  auth0:abc123
 Tenant:    acme
-Groups:    customer:acme, system:authenticated
+Groups:    tenant-users, tenant:acme, system:authenticated
 ```
 
 Both commands ask the Kubernetes API for your identity using a
 `SelfSubjectReview`, with the credentials and impersonation flags of this
-invocation. Tenant names come from the returned `customer:<tenant>` groups.
+invocation. Tenant names come from the returned `tenant:<name>` groups. The shared `tenant-users` group names no tenant.
 All tenant memberships are shown when there is more than one; `none` means
 there is no customer group, such as for a platform admin. Groups are shown
 as returned by the API, or `none` when empty. An identity check that fails

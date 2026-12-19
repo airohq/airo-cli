@@ -46,13 +46,13 @@ func identityServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 			t.Errorf("unexpected identity request: %v", kind)
 		}
 		username := "auth0:abc123"
-		groups := []string{"customer:acme", "system:authenticated"}
+		groups := []string{"tenant-users", "tenant:acme", "system:authenticated"}
 		switch r.Header.Get("Authorization") {
 		case "Bearer customer-token":
 		case "Bearer admin-token":
 			username, groups = "auth0:admin", []string{"platform-admins"}
 		case "Bearer multi-token":
-			groups = []string{"customer:acme", "customer:other", "customer:acme", "customer:", "system:authenticated"}
+			groups = []string{"tenant-users", "tenant:acme", "tenant:other", "tenant:acme", "tenant:", "system:authenticated"}
 		case "Bearer empty-token":
 			groups = nil
 		default:
@@ -145,15 +145,15 @@ func TestStatusAndWhoami(t *testing.T) {
 		server  string
 	}{
 		{name: "status", args: []string{"status"}, user: "auth0:abc123", tenant: "none", project: "acme-web"},
-		{name: "whoami", args: []string{"whoami"}, user: "auth0:abc123", tenant: "acme", groups: "customer:acme, system:authenticated"},
+		{name: "whoami", args: []string{"whoami"}, user: "auth0:abc123", tenant: "acme", groups: "tenant-users, tenant:acme, system:authenticated"},
 		{name: "project override", args: []string{"status", "-n", "other-team"}, user: "auth0:abc123", tenant: "none", project: "other-team"},
 		{name: "context override and default project", args: []string{"status", "--context", "admin"}, user: "auth0:admin", tenant: "none", project: "default"},
 		{name: "admin identity", args: []string{"whoami", "--context", "admin"}, user: "auth0:admin", tenant: "none", groups: "platform-admins"},
-		{name: "several tenants", args: []string{"whoami", "--context", "multi"}, user: "auth0:abc123", tenant: "acme, other", groups: "customer:acme, customer:other, customer:acme, customer:, system:authenticated"},
+		{name: "several tenants", args: []string{"whoami", "--context", "multi"}, user: "auth0:abc123", tenant: "acme, other", groups: "tenant-users, tenant:acme, tenant:other, tenant:acme, tenant:, system:authenticated"},
 		{name: "no groups", args: []string{"whoami", "--context", "empty"}, user: "auth0:abc123", tenant: "none", groups: "none"},
 		{name: "server override", args: []string{"status", "--server", override.URL}, user: "auth0:abc123", tenant: "none", project: "acme-web", server: override.URL},
-		{name: "whoami impersonation", args: []string{"whoami", "--as", "teammate", "--as-group", "customer:other", "--as-group", "readers"}, user: "teammate", tenant: "other", groups: "customer:other, readers"},
-		{name: "status impersonation", args: []string{"status", "--as", "teammate", "--as-group", "customer:other"}, user: "teammate", tenant: "none", project: "acme-web"},
+		{name: "whoami impersonation", args: []string{"whoami", "--as", "teammate", "--as-group", "tenant:other", "--as-group", "readers"}, user: "teammate", tenant: "other", groups: "tenant:other, readers"},
+		{name: "status impersonation", args: []string{"status", "--as", "teammate", "--as-group", "tenant:other"}, user: "teammate", tenant: "none", project: "acme-web"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			before := calls.Load() + overrideCalls.Load()
@@ -198,7 +198,7 @@ func TestIdentityFailures(t *testing.T) {
 	}{
 		{"unauthorized", http.StatusUnauthorized, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Unauthorized","message":"unauthorized","code":401}`, "unauthorized"},
 		{"forbidden", http.StatusForbidden, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Forbidden","message":"identity check forbidden","code":403}`, "forbidden"},
-		{"missing username", http.StatusOK, `{"kind":"SelfSubjectReview","apiVersion":"authentication.k8s.io/v1","status":{"userInfo":{"groups":["customer:acme"]}}}`, "status.userInfo.username"},
+		{"missing username", http.StatusOK, `{"kind":"SelfSubjectReview","apiVersion":"authentication.k8s.io/v1","status":{"userInfo":{"groups":["tenant:acme"]}}}`, "status.userInfo.username"},
 		{"unavailable", 0, "", "connect"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

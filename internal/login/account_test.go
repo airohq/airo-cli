@@ -122,8 +122,8 @@ func TestRunAccounts(t *testing.T) {
 	t.Setenv("PATH", "") // no browser opens
 
 	admin := &person{sub: "github|1", reads: []string{"acme", "beta", "gamma"}}
-	anna := &person{sub: "auth0|2", email: "anna@example.com", groups: []string{"customer:acme", "customer:beta"}, reads: []string{"acme", "beta"}}
-	bob := &person{sub: "auth0|3", email: "bob@example.com", groups: []string{"customer:gamma"}, reads: []string{"gamma"}}
+	anna := &person{sub: "auth0|2", email: "anna@example.com", groups: []string{"tenant:acme", "tenant:beta"}, reads: []string{"acme", "beta"}}
+	bob := &person{sub: "auth0|3", email: "bob@example.com", groups: []string{"tenant:gamma"}, reads: []string{"gamma"}}
 	people := map[string]*person{}
 	browser := admin // who confirms the next sign-in
 
@@ -280,7 +280,7 @@ func TestRunAccounts(t *testing.T) {
 	}
 
 	// An account that has left a tenant loses its context.
-	anna.groups, anna.reads = []string{"customer:acme"}, []string{"acme"}
+	anna.groups, anna.reads = []string{"tenant:acme"}, []string{"acme"}
 	if _, cfg, err = login(anna, "", "", platform{}); err != nil || where(cfg) != "acme anna@example.com/acme/acme-default" || cfg.Contexts["beta"] != nil {
 		t.Errorf("anna after leaving beta: %s, beta %+v, %v", where(cfg), cfg.Contexts["beta"], err)
 	}
