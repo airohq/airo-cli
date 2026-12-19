@@ -178,7 +178,7 @@ func (s *Selection) Resolve(cmd *cobra.Command, args []string, flags *genericcli
 	}
 	cmd.SetContext(generic.WithTenant(cmd.Context(), s.Tenant))
 	switch top.Name() {
-	case "whoami", "tenant", "project", "api-resources":
+	case "whoami", "tenant", "project", "api-resources", "explain":
 		// Tenant and project operations can run before the first project exists.
 		return nil
 	}

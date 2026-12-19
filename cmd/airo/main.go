@@ -126,6 +126,7 @@ supports list, get, describe, edit and delete.`,
 	root.SetCompletionCommandGroupID("advanced")
 	addGroup("other", "Other Commands",
 		generic.NewAPIResourcesCommand(flags),
+		generic.NewExplainCommand(flags),
 		newOptionsCommand(),
 		&cobra.Command{
 			Use:   "version",

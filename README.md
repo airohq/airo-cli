@@ -401,6 +401,19 @@ command that owns it, and a command's help names its kind's short names:
 `airo apply` is a
 server-side apply with the field manager `airo`.
 
+### Look up resource fields
+
+**Use `airo explain` to read the field descriptions the cluster publishes.**
+Choose a kind from `airo api-resources` and follow a field path with dots.
+
+```sh
+airo explain agent
+airo explain agent.spec.harnessRef
+airo explain agent.spec --recursive --max-depth=2
+```
+
+Add `--api-version=GROUP/VERSION` to look up a specific API version.
+
 ### See what a command would do
 
 **Every command that creates or changes resources takes `--dry-run`**, as
