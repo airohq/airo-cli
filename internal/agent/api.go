@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/a2aproject/a2a-go/v2/a2a"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -124,9 +125,22 @@ type Turn struct {
 
 // Message is a text of a turn: a prompt, or a part of the agent's answer.
 type Message struct {
-	From string    `json:"from"`
-	Time time.Time `json:"time,omitzero"`
-	Text string    `json:"text"`
+	From  string    `json:"from"`
+	Time  time.Time `json:"time,omitzero"`
+	Text  string    `json:"text"`
+	Files []string  `json:"files,omitempty"`
+}
+
+// Transcript includes attachment names without adding them to recalled prompts.
+func (m Message) Transcript() string {
+	if len(m.Files) == 0 {
+		return m.Text
+	}
+	labels := make([]string, 0, len(m.Files))
+	for _, name := range m.Files {
+		labels = append(labels, fileLabel(name))
+	}
+	return strings.Join(labels, " ") + "\n" + m.Text
 }
 
 // Final reports whether the turn takes no more work. A turn that waits for
@@ -155,7 +169,10 @@ func (a *API) Turns(ctx context.Context, agent, session string, answers bool) ([
 	}
 	turns := make([]Turn, 0, len(tasks))
 	for _, t := range tasks {
-		turns = append(turns, t.turn())
+		if t == nil {
+			return nil, errors.New("the agents' API returned a missing task")
+		}
+		turns = append(turns, taskTurn(t))
 	}
 	return turns, nil
 }
@@ -167,35 +184,51 @@ func (a *API) Cancel(ctx context.Context, agent, turn string) (Turn, error) {
 	if err != nil {
 		return Turn{}, err
 	}
-	return t.turn(), nil
+	return taskTurn(t), nil
 }
 
-// turn is the task as the commands read it.
-func (t wireTask) turn() Turn {
+// taskTurn is the task as the commands read it.
+func taskTurn(t *a2a.Task) Turn {
 	turn := Turn{
-		ID:      t.ID,
+		ID:      string(t.ID),
 		Session: t.ContextID,
-		State:   stateWord(t.Status.State),
+		State:   stateWord(string(t.Status.State)),
 		Started: wireTime(t.Metadata[metaTaskCreated]),
-		Updated: wireTime(t.Status.Timestamp),
 	}
-	add := func(from string, at time.Time, parts []wirePart) {
-		if text := partsText(parts); strings.TrimSpace(text) != "" {
-			turn.Messages = append(turn.Messages, Message{From: from, Time: at, Text: text})
+	if t.Status.Timestamp != nil {
+		turn.Updated = *t.Status.Timestamp
+	}
+	add := func(from string, at time.Time, parts a2a.ContentParts) {
+		message := Message{From: from, Time: at, Text: partsText(parts)}
+		if from == FromYou {
+			for _, part := range parts {
+				if part != nil && part.Filename != "" && (part.Raw() != nil || part.URL() != "") {
+					message.Files = append(message.Files, part.Filename)
+				}
+			}
+		}
+		if strings.TrimSpace(message.Text) != "" || len(message.Files) > 0 {
+			turn.Messages = append(turn.Messages, message)
 		}
 	}
 	for _, m := range t.History {
+		if m == nil {
+			continue
+		}
 		from := FromAgent
-		if m.Role == roleUser {
+		if m.Role == a2a.MessageRoleUser {
 			from = FromYou
 		}
 		add(from, wireTime(m.Metadata[metaPosition]), m.Parts)
 	}
 	for _, a := range t.Artifacts {
+		if a == nil {
+			continue
+		}
 		add(FromAgent, wireTime(a.Metadata[metaPosition]), a.Parts)
 	}
 	// The state's message says why a turn failed, or what the agent waits for.
-	if m := t.Status.Message; m != nil && m.Role != roleUser {
+	if m := t.Status.Message; m != nil && m.Role != a2a.MessageRoleUser {
 		add(FromAgent, turn.Updated, m.Parts)
 	}
 

@@ -31,7 +31,7 @@ func (s *session) history(ctx context.Context) ([]Turn, error) {
 func writeHistory(turns []Turn, out, errOut io.Writer, format func(from, text string) string) error {
 	for _, turn := range turns {
 		for _, message := range turn.Messages {
-			text, dest := ui.Text(message.Text), out
+			text, dest := ui.Text(message.Transcript()), out
 			if format != nil {
 				text = format(message.From, text)
 			} else if message.From == FromYou {

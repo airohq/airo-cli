@@ -260,7 +260,7 @@ func TestListWithoutSessions(t *testing.T) {
 	// No agent answers: the command fails. No agent at all: nothing to list.
 	api, _ = project(t, map[string]func(call) string{"broken": broken})
 	var out bytes.Buffer
-	if err := list(context.Background(), &out, &out, api, options{}, now); err == nil || !strings.Contains(err.Error(), "not ready") {
+	if err := list(context.Background(), &out, &out, api, options{}, now); err == nil || !strings.Contains(err.Error(), "500 Internal Server Error") {
 		t.Errorf("every agent fails: %v and %q", err, out.String())
 	}
 	api, _ = project(t, nil)

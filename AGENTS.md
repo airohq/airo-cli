@@ -10,7 +10,7 @@ coding agents and people changing this repository; keep it short.
 | `cmd/airo` | The entry point: the root command and kubectl's flags. A first word that is no command goes to `internal/generic` |
 | `internal/login` | `airo login`, `airo logout`, `airo account`, `airo tenant`, `airo project`, `airo status`, `airo whoami`, the hidden `airo context`, and `airo credential`, the kubeconfig's exec plugin. `access.go` fetches an access token for another API from the same sign-in, and `lock.go` guards the token cache |
 | `internal/generic` | `list`, `get`, `describe`, `edit` and `delete` for any kind in the cluster, plus manifest-based `airo create` and `airo apply`, `airo api-resources` and `airo explain` |
-| `internal/agent` | `airo chat` for conversations and `airo agent` for resource commands. `a2a.go` holds the whole wire protocol of the agents' API, and `api.go` what other packages get of it |
+| `internal/agent` | `airo chat` for conversations and `airo agent` for resource commands. `a2a.go` uses the A2A Go SDK, `kagent.go` reads platform metadata, and `api.go` what other packages get of it |
 | `internal/session` | `airo session`: list and view the person's sessions, and cancel a running turn. It reaches the agents' API only through `internal/agent` |
 | `internal/skill` | Skill sources as `--skill` takes them, pinned to a Git commit or an image digest |
 | `internal/registry` | Public directories of skills that `airo agent skill search` asks, such as skills.sh |

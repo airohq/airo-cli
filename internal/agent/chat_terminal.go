@@ -60,7 +60,7 @@ type historyLoadedMsg struct {
 
 // chat runs inline, never in the alternate screen. The same session.turn
 // drives both printers, including errors, snapshots and remembering the ID.
-func (s *session) chat(ctx context.Context, in io.Reader, prompt string) error {
+func (s *session) chat(ctx context.Context, in io.Reader, prompt string, files ...attachment) error {
 	runCtx, closeChat := context.WithCancel(ctx)
 	defer closeChat()
 	p := &terminalPrinter{ctx: runCtx, events: make(chan tea.Msg, 64)}
@@ -73,15 +73,19 @@ func (s *session) chat(ctx context.Context, in io.Reader, prompt string) error {
 	m := newChatModel(runCtx, p.events, out, errOut, prompt)
 	m.details.agent, m.sessionID = s.agent, s.id
 	m.loadDetails = s.details
+	m.files = files
 	if s.id != "" && prompt == "" {
 		m.load, m.loading = s.history, true
 	}
-	m.run = func(ctx context.Context, prompt string) {
-		workers.Go(func() { p.send(turnDoneMsg{s.turn(ctx, prompt)}) })
+	m.run = func(ctx context.Context, prompt string, files []attachment) {
+		workers.Go(func() { p.send(turnDoneMsg{s.turn(ctx, prompt, files...)}) })
 	}
 	m.cancel = func(ctx context.Context, id string) (string, error) {
 		t, err := s.api.cancel(ctx, s.ns, s.agent, id)
-		return t.Status.State, err
+		if err != nil {
+			return "", err
+		}
+		return string(t.Status.State), nil
 	}
 	_, err := tea.NewProgram(m, tea.WithInput(in), tea.WithOutput(errOut),
 		tea.WithoutSignalHandler(), tea.WithColorProfile(m.palette.Profile)).Run()
@@ -127,7 +131,10 @@ type chatModel struct {
 	once                        bool
 	load                        func(context.Context) ([]Turn, error)
 	loading                     bool
-	run                         func(context.Context, string)
+	run                         func(context.Context, string, []attachment)
+	files                       []attachment
+	pasting                     bool
+	pasteID                     int
 	cancel                      func(context.Context, string) (string, error)
 	stopTurn                    context.CancelFunc
 	active, stopping, canceling bool
@@ -230,7 +237,12 @@ func (m *chatModel) start(prompt string) tea.Cmd {
 	m.input.Reset()
 	turnCtx, cancel := context.WithCancel(m.ctx)
 	m.stopTurn = cancel
-	m.run(turnCtx, prompt)
+	files := m.files
+	m.files = nil
+	m.run(turnCtx, prompt, files)
+	if len(files) > 0 {
+		prompt = fileLabels(files) + "\n" + prompt
+	}
 	if m.once {
 		return tea.Batch(m.wait(), m.spinner.Tick)
 	}
@@ -397,6 +409,20 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.KeyPressMsg:
 		return m, m.key(msg)
+	case pasteResult:
+		if !m.pasting || msg.id != m.pasteID {
+			return m, nil
+		}
+		m.pasting = false
+		if msg.err != nil {
+			m.hint = ui.Text(msg.err.Error())
+			return m, nil
+		}
+		m.files = append(m.files, msg.files...)
+		if msg.text != "" {
+			return m.Update(tea.PasteMsg{Content: msg.text})
+		}
+		m.hint = ""
 	case tea.PasteMsg:
 		m.interrupt, m.hint = false, ""
 		if !m.once {
@@ -423,7 +449,9 @@ func (m *chatModel) key(msg tea.KeyPressMsg) tea.Cmd {
 		if m.interrupt {
 			return m.leave()
 		}
-		if !m.active && m.input.Value() != "" {
+		if !m.active && (m.input.Value() != "" || len(m.files) > 0 || m.pasting) {
+			m.files = nil
+			m.pasting = false
 			m.input.Reset()
 			m.historyAt, m.draft = len(m.history), ""
 			m.hint = ""
@@ -439,6 +467,44 @@ func (m *chatModel) key(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	m.interrupt, m.hint = false, ""
 	switch msg.String() {
+	case "ctrl+v":
+		if m.once || m.pasting {
+			return nil
+		}
+		m.pasting = true
+		m.pasteID++
+		id := m.pasteID
+		return func() tea.Msg {
+			result := pasteClipboard(m.ctx)
+			result.id = id
+			return result
+		}
+	case "ctrl+f":
+		if m.once || m.pasting {
+			return nil
+		}
+		value := m.input.Value()
+		start := strings.LastIndexByte(value, '\n') + 1
+		path, err := droppedPath(value[start:])
+		if err != nil {
+			m.hint = ui.Text(err.Error())
+			return nil
+		}
+		file, err := readAttachment(path)
+		if err != nil {
+			m.hint = ui.Text(err.Error())
+			return nil
+		}
+		m.files = append(m.files, file)
+		m.input.SetValue(strings.TrimSuffix(value[:start], "\n"))
+		m.input.MoveToEnd()
+		return nil
+	case "backspace":
+		if m.input.Value() == "" && len(m.files) > 0 {
+			m.files[len(m.files)-1] = attachment{}
+			m.files = m.files[:len(m.files)-1]
+			return nil
+		}
 	case "esc":
 		if m.active && !m.stopping && !ended(m.state) {
 			m.stopping = true
@@ -453,14 +519,23 @@ func (m *chatModel) key(msg tea.KeyPressMsg) tea.Cmd {
 			return m.leave()
 		}
 	case "enter":
+		if m.pasting {
+			m.hint = "Waiting for the clipboard. Press Enter again when ready."
+			return nil
+		}
 		prompt := m.input.Value()
 		if m.once || strings.TrimSpace(prompt) == "" {
+			if len(m.files) > 0 {
+				m.hint = "Add a prompt to send the attachments."
+			}
 			return nil
 		}
 		switch strings.TrimSpace(prompt) {
 		case "/help":
 			m.input.Reset()
 			m.hint = "Enter sends · Ctrl-J / Shift-Enter newline · ↑↓ history\n" +
+				"Ctrl-V pastes · Ctrl-F attaches the last line as a file path\n" +
+				"Backspace on empty input removes the last attachment\n" +
 				"Esc stops the turn · Ctrl-D leaves on an empty prompt\n" +
 				"Ctrl-C clears an idle draft · Ctrl-C twice leaves; a running turn continues\n" +
 				"/help shows keys · /exit leaves · other slash commands go to the agent"
@@ -680,6 +755,11 @@ func (m *chatModel) View() tea.View {
 		statusLines = strings.Count(line, "\n") + 1
 	}
 	if !m.once {
+		if len(m.files) > 0 {
+			label := ui.Wrap("Attached: "+fileLabels(m.files), m.width)
+			rows = append(rows, m.styles.Muted.Render(label))
+			statusLines += strings.Count(label, "\n") + 1
+		}
 		rows = append(rows, m.input.View())
 	}
 	rows = append(rows, m.sessionStatus())

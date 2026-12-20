@@ -562,7 +562,10 @@ in the idle or working status line, or in the wait before a chat starts
 | --- | --- |
 | Enter | Sends |
 | Shift-Enter, Ctrl-J | A new line in the prompt. Ctrl-J works where the terminal does not tell Shift-Enter from Enter |
-| Up, Down | The earlier prompts |
+| Ctrl-V | Pastes files, an image or text into the draft |
+| Ctrl-F | Attaches a typed or dropped file path on the last line |
+| Backspace | Removes the last attachment when the input is empty |
+| Up, Down | The earlier prompts, without reattaching files |
 | Esc | Stops what runs now, such as the agent's turn |
 | Ctrl-C | Clears the prompt. On an empty prompt, or while something runs, it asks for a second Ctrl-C |
 | Ctrl-C twice | Leaves. What outlives the terminal goes on ([Cleanup](#cleanup)) |
