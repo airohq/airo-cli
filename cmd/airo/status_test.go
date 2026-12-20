@@ -94,6 +94,15 @@ func identityConfig(t *testing.T, server string) string {
 
 func runIdentityCommand(t *testing.T, config string, args ...string) (string, error) {
 	t.Helper()
+	out, stderr, err := runIdentityWithStderr(t, config, args...)
+	if err == nil && stderr != "" {
+		t.Errorf("unexpected stderr: %s", stderr)
+	}
+	return out, err
+}
+
+func runIdentityWithStderr(t *testing.T, config string, args ...string) (string, string, error) {
+	t.Helper()
 	before, err := os.ReadFile(config)
 	if err != nil {
 		t.Fatal(err)
@@ -105,14 +114,11 @@ func runIdentityCommand(t *testing.T, config string, args ...string) (string, er
 	root.SetIn(strings.NewReader(""))
 	root.SetArgs(append([]string{"--kubeconfig", config}, args...))
 	err = root.Execute()
-	if err == nil && stderr.Len() > 0 {
-		t.Errorf("unexpected stderr: %s", &stderr)
-	}
 	after, readErr := os.ReadFile(config)
 	if readErr != nil || !bytes.Equal(before, after) {
 		t.Errorf("command changed kubeconfig: %v", readErr)
 	}
-	return out.String(), err
+	return out.String(), stderr.String(), err
 }
 
 func outputFields(t *testing.T, output string) map[string]string {

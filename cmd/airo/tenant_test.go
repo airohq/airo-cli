@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestTenantView(t *testing.T) {
@@ -109,6 +110,7 @@ func TestTenantCreate(t *testing.T) {
 		wantErr            string
 	}{
 		{"defaults", []string{"--wait"}, true, true, ""},
+		{"reconcile denied", []string{"--wait"}, true, true, ""},
 		{"no wait", nil, true, false, ""},
 		{"wrong owner", []string{"--wait"}, true, true, "belongs to tenant other"},
 		{"server preview", []string{"--dry-run=server", "--capability", "agents,credentials", "-o", "json", "--wait"}, true, false, ""},
@@ -118,7 +120,7 @@ func TestTenantCreate(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			discovery := resourceDiscovery()
-			var post, project, platform bool
+			var post, project, platform, patched bool
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				switch r.Method + " " + r.URL.Path {
@@ -149,6 +151,28 @@ func TestTenantCreate(t *testing.T) {
 						t.Errorf("unexpected defaults %v %v", r.URL, obj)
 					}
 					json.NewEncoder(w).Encode(obj)
+				case "GET /apis/infra.contrib.fluxcd.io/v1alpha2":
+					w.Write([]byte(`{"kind":"APIResourceList","groupVersion":"infra.contrib.fluxcd.io/v1alpha2","resources":[{"name":"terraforms","kind":"Terraform","namespaced":true,"verbs":["patch"]}]}`))
+				case "PATCH /apis/infra.contrib.fluxcd.io/v1alpha2/namespaces/identity/terraforms/auth0":
+					if !post || patched || project || r.Header.Get("Content-Type") != "application/merge-patch+json" {
+						t.Error("expected one merge patch after creation and before waiting")
+					}
+					patched = true
+					var patch map[string]map[string]map[string]string
+					if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+						t.Error(err)
+						return
+					}
+					annotations := patch["metadata"]["annotations"]
+					if _, err := time.Parse(time.RFC3339Nano, annotations["reconcile.fluxcd.io/requestedAt"]); err != nil || len(patch) != 1 || len(patch["metadata"]) != 1 || len(annotations) != 1 {
+						t.Errorf("unexpected patch %v", patch)
+					}
+					if tt.name == "reconcile denied" {
+						w.WriteHeader(http.StatusForbidden)
+						w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"Forbidden","message":"forbidden","code":403}`))
+						return
+					}
+					w.Write([]byte(`{"apiVersion":"infra.contrib.fluxcd.io/v1alpha2","kind":"Terraform","metadata":{"name":"auth0","namespace":"identity"}}`))
 				case "GET /api/v1/namespaces/acme-default", "GET /api/v1/namespaces/acme-platform":
 					owner := "acme"
 					if strings.HasSuffix(r.URL.Path, "-platform") {
@@ -174,8 +198,19 @@ func TestTenantCreate(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			args := append([]string{"tenant", "create", "acme"}, tt.flags...)
-			out, err := runIdentityCommand(t, identityConfig(t, server.URL), args...)
+			out, stderr, err := runIdentityWithStderr(t, identityConfig(t, server.URL), args...)
 			server.Close()
+			wantPatch := tt.wantPost && tt.name != "server preview" && tt.name != "customer denied"
+			if patched != wantPatch {
+				t.Errorf("patched %v, want %v", patched, wantPatch)
+			}
+			if tt.name == "reconcile denied" {
+				if !strings.Contains(stderr, "scheduled") || !strings.Contains(stderr, "forbidden") {
+					t.Errorf("missing warning: %q", stderr)
+				}
+			} else if err == nil && stderr != "" {
+				t.Errorf("unexpected stderr: %s", stderr)
+			}
 			if post != tt.wantPost || project != tt.wantWait || platform != tt.wantWait {
 				t.Errorf("post %v project %v platform %v", post, project, platform)
 			}

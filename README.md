@@ -111,7 +111,10 @@ Signing in again without `--name` keeps the name. Another person's account
 keeps its name: choose another one.
 
 Platform admins can create a tenant through the Kubernetes API. Creating
-one does not give anyone membership or change the current project.
+one with `airo` requests an immediate identity sync. If the request fails,
+`airo` warns you and the platform still runs its scheduled sync. The
+`--wait` flag waits only for the default project and platform namespace.
+Creating a tenant does not grant membership or change the current project.
 
 **Each tenant your account belongs to is added**, and each remembers its
 project. With several, `airo login` asks which one to work in, with the last

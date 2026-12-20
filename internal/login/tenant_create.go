@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -66,6 +67,9 @@ func newTenantCreate(flags *genericclioptions.ConfigFlags) *cobra.Command {
 			return err
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "Tenant %s created\n", name)
+		if err := requestIdentitySync(ctx, c); err != nil {
+			fmt.Fprintf(cmd.ErrOrStderr(), "Warning: could not request immediate identity sync (%v). The next scheduled sync will pick up the tenant.\n", err)
+		}
 		if !ready {
 			return nil
 		}
@@ -80,6 +84,19 @@ func newTenantCreate(flags *genericclioptions.ConfigFlags) *cobra.Command {
 		return nil
 	}
 	return cmd
+}
+
+// Only request an earlier run. The platform discovers Tenants on its own schedule.
+func requestIdentitySync(ctx context.Context, c client.Client) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	target := &unstructured.Unstructured{}
+	target.SetAPIVersion("infra.contrib.fluxcd.io/v1alpha2")
+	target.SetKind("Terraform")
+	target.SetNamespace("identity")
+	target.SetName("auth0")
+	patch := fmt.Sprintf(`{"metadata":{"annotations":{"reconcile.fluxcd.io/requestedAt":%q}}}`, time.Now().UTC().Format(time.RFC3339Nano))
+	return c.Patch(ctx, target, client.RawPatch(types.MergePatchType, []byte(patch)))
 }
 
 func waitForTenantNamespace(ctx context.Context, c client.Client, name, owner string) error {
