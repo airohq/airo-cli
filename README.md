@@ -518,6 +518,9 @@ airo chat -a reviewer -r 7c9e6679-7425-40de-944b-e07fc1f90ae7
 | `-c`, `--continue` | off | Send the prompt to your last session with the agent |
 | `-r`, `--resume` | none | Send the prompt to the session with this ID |
 
+If an answer contains malformed JSON, chat stops reading the stream.
+Use `airo session view` with the session ID to check how the turn ended.
+
 **Without `--agent`, the cluster decides which agent answers.** `airo` takes
 the first that applies:
 

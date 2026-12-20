@@ -376,7 +376,7 @@ func (s *session) turn(ctx context.Context, prompt string) error {
 	if p == nil {
 		p = &plainPrinter{out: s.out, errOut: s.errOut}
 	}
-	unread, err := s.api.send(ctx, s.ns, s.agent, s.id, prompt, func(e event) bool {
+	err := s.api.send(ctx, s.ns, s.agent, s.id, prompt, func(e event) bool {
 		if s.observe != nil {
 			s.observe(e)
 		}
@@ -436,10 +436,8 @@ func (s *session) turn(ctx context.Context, prompt string) error {
 	case state == "" && replied:
 		// The agent answered with a message and made no task.
 		return nil
-	case unread > 0:
-		return fmt.Errorf("the answer ended without a result, and airo could not read %d of its parts: this airo may not match the platform, update it", unread)
 	case state == "":
-		return errors.New("the agents' API sent no answer")
+		return errors.New("the agents' API sent no answer this airo could read: check the platform version or update it")
 	}
 	return errors.New("the connection ended before the agent finished: the turn goes on in the cluster")
 }

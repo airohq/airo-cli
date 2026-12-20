@@ -161,7 +161,7 @@ func talk(t *testing.T, answer func(w http.ResponseWriter, r *http.Request)) (s 
 		for header, want := range map[string]string{
 			"A2A-Version":  "1.0",
 			"Content-Type": "application/json",
-			"Accept":       "text/event-stream",
+			"Accept":       "text/event-stream, application/json",
 		} {
 			if got := r.Header.Get(header); got != want {
 				t.Errorf("header %s = %q, want %q", header, got, want)
@@ -359,22 +359,10 @@ func TestAwaitAgent(t *testing.T) {
 	}
 }
 
-func TestTheFirstMessageHasNoContextIDOnTheWire(t *testing.T) {
-	data, err := json.Marshal(sendParams{Message: wireMessage{MessageID: "m", Role: roleUser, Parts: []wirePart{{Text: "hi"}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `{"message":{"messageId":"m","role":"ROLE_USER","parts":[{"text":"hi"}]}}`; string(data) != want {
-		t.Errorf("params = %s, want %s", data, want)
-	}
-}
-
 func TestTurnToleratesWhatItDoesNotKnow(t *testing.T) {
 	s, _, out, _ := talk(t, stream(
 		result(`{"task":{"contextId":"ctx-1","kind":"new","status":{"state":"TASK_STATE_SUBMITTED","extra":1},"history":[{"role":"ROLE_USER"}]}}`),
 		result(`{"somethingNew":{"contextId":"ctx-1"}}`),
-		"data: not json\n\n",
-		"event: ping\ndata: {\"jsonrpc\":\"2.0\",\"id\":\"1\"}\n\n",
 		result(`{"statusUpdate":{"contextId":"ctx-1","status":{"state":"TASK_STATE_NEWER"}}}`),
 		// The person's own message, echoed.
 		result(`{"statusUpdate":{"contextId":"ctx-1","status":{"state":"TASK_STATE_WORKING","message":{"role":"ROLE_USER","parts":[{"text":"Say hello"}]}}}}`),
@@ -522,7 +510,7 @@ func TestTurnFails(t *testing.T) {
 	}{
 		"failed task":          {stream(result(submitted), result(artifact("a1", "I try.")), result(failed)), "the agent failed: the model is gone"},
 		"rejected task":        {stream(result(`{"task":{"contextId":"ctx-1","status":{"state":"TASK_STATE_REJECTED"}}}`)), "turned the prompt down"},
-		"error in the stream":  {stream(result(submitted), "data: "+rpcError(-32603, "it broke")+"\n\n"), "it broke (code -32603)"},
+		"error in the stream":  {stream(result(submitted), "data: "+rpcError(-32603, "it broke")+"\n\n"), "it broke"},
 		"error before it":      {plain(rpcError(-32001, "no such session")), "no such session"},
 		"unauthenticated call": {plain(rpcError(-31401, "no")), "airo login"},
 		"unauthorized call":    {plain(rpcError(-31403, "no")), "no access to this tenant's agents"},
@@ -530,8 +518,9 @@ func TestTurnFails(t *testing.T) {
 		"401":                  {status(401), "sign in again with `airo login`"},
 		"403":                  {status(403), "no access to this tenant's agents"},
 		"404":                  {status(404), "/agents/team/reviewer"},
-		"500":                  {status(500), "500 Internal Server Error: Internal Server Error"},
+		"500":                  {status(500), "500 Internal Server Error"},
 		"cut off":              {stream(result(submitted), result(working)), "before the agent finished"},
+		"malformed":            {stream("data: not json\n\n"), "failed to parse SSE data"},
 		"nothing":              {stream(), "sent no answer"},
 		"only the unknown":     {stream(result(`{"somethingNew":{}}`)), "update it"},
 	} {
@@ -796,4 +785,74 @@ func TestListExplainsARefusal(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "project team does not allow agents: ask a tenant administrator to enable the agents capability: list the agents of team:") || !strings.Contains(err.Error(), "no grant") {
 		t.Fatalf("err = %v", err)
 	}
+}
+
+// Independent fixtures for checking the JSON sent to and from the gateway.
+const (
+	methodStream    = "SendStreamingMessage"
+	methodListTasks = "ListTasks"
+	roleUser        = "ROLE_USER"
+)
+
+// The request that sends a prompt.
+type rpcRequest struct {
+	JSONRPC string     `json:"jsonrpc"`
+	ID      string     `json:"id"`
+	Method  string     `json:"method"`
+	Params  sendParams `json:"params"`
+}
+
+type sendParams struct {
+	Message wireMessage `json:"message"`
+}
+
+// listParams are the parameters of ListTasks. Without a contextId it lists
+// the caller's tasks with the agent in every session. A task comes with its
+// whole history, and with its artifacts only when asked.
+type listParams struct {
+	ContextID        string `json:"contextId,omitempty"`
+	PageSize         int    `json:"pageSize,omitempty"`
+	PageToken        string `json:"pageToken,omitempty"`
+	IncludeArtifacts bool   `json:"includeArtifacts,omitempty"`
+}
+
+type listResult struct {
+	Tasks         []wireTask `json:"tasks"`
+	NextPageToken string     `json:"nextPageToken"`
+}
+
+type wireMessage struct {
+	MessageID string         `json:"messageId,omitempty"`
+	Role      string         `json:"role,omitempty"`
+	Parts     []wirePart     `json:"parts"`
+	ContextID string         `json:"contextId,omitempty"`
+	Metadata  map[string]any `json:"metadata,omitempty"`
+}
+
+// wirePart is a part's text, or its data. A part with a file has neither.
+type wirePart struct {
+	Text     string         `json:"text,omitempty"`
+	Data     any            `json:"data,omitempty"`
+	Metadata map[string]any `json:"metadata,omitempty"`
+}
+
+type wireTask struct {
+	ID        string         `json:"id"`
+	ContextID string         `json:"contextId"`
+	Status    wireStatus     `json:"status"`
+	History   []wireMessage  `json:"history"`
+	Artifacts []wireArtifact `json:"artifacts"`
+	Metadata  map[string]any `json:"metadata"`
+}
+
+type wireStatus struct {
+	State     string       `json:"state"`
+	Timestamp string       `json:"timestamp,omitempty"`
+	Message   *wireMessage `json:"message"`
+}
+
+type wireArtifact struct {
+	ArtifactID string         `json:"artifactId"`
+	Parts      []wirePart     `json:"parts"`
+	Metadata   map[string]any `json:"metadata"`
 }

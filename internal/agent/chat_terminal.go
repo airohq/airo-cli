@@ -81,7 +81,10 @@ func (s *session) chat(ctx context.Context, in io.Reader, prompt string) error {
 	}
 	m.cancel = func(ctx context.Context, id string) (string, error) {
 		t, err := s.api.cancel(ctx, s.ns, s.agent, id)
-		return t.Status.State, err
+		if err != nil {
+			return "", err
+		}
+		return string(t.Status.State), nil
 	}
 	_, err := tea.NewProgram(m, tea.WithInput(in), tea.WithOutput(errOut),
 		tea.WithoutSignalHandler(), tea.WithColorProfile(m.palette.Profile)).Run()
