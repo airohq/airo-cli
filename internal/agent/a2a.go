@@ -140,7 +140,7 @@ func (c *a2aClient) headers() (a2aclient.ServiceParams, error) {
 	return a2aclient.ServiceParams{"Authorization": {"Bearer " + token}, "A2A-Version": {string(a2a.Version)}}, nil
 }
 
-func (c *a2aClient) send(ctx context.Context, ns, agent, contextID, prompt string, handle func(event) bool) error {
+func (c *a2aClient) send(ctx context.Context, ns, agent, contextID, prompt string, files []attachment, handle func(event) bool) error {
 	target := c.endpoint(ns, agent)
 	client := a2aclient.NewJSONRPCTransport(target, c.http)
 	headers, err := c.headers()
@@ -149,6 +149,11 @@ func (c *a2aClient) send(ctx context.Context, ns, agent, contextID, prompt strin
 	}
 	msg := a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart(prompt))
 	msg.ContextID = contextID
+	for _, file := range files {
+		part := a2a.NewRawPart(file.data)
+		part.Filename, part.MediaType = file.name, file.mediaType
+		msg.Parts = append(msg.Parts, part)
+	}
 	for value, err := range client.SendStreamingMessage(ctx, headers, &a2a.SendMessageRequest{Message: msg}) {
 		if err != nil {
 			return apiError(target, err)

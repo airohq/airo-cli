@@ -125,9 +125,22 @@ type Turn struct {
 
 // Message is a text of a turn: a prompt, or a part of the agent's answer.
 type Message struct {
-	From string    `json:"from"`
-	Time time.Time `json:"time,omitzero"`
-	Text string    `json:"text"`
+	From  string    `json:"from"`
+	Time  time.Time `json:"time,omitzero"`
+	Text  string    `json:"text"`
+	Files []string  `json:"files,omitempty"`
+}
+
+// Transcript includes attachment names without adding them to recalled prompts.
+func (m Message) Transcript() string {
+	if len(m.Files) == 0 {
+		return m.Text
+	}
+	labels := make([]string, 0, len(m.Files))
+	for _, name := range m.Files {
+		labels = append(labels, fileLabel(name))
+	}
+	return strings.Join(labels, " ") + "\n" + m.Text
 }
 
 // Final reports whether the turn takes no more work. A turn that waits for
@@ -174,7 +187,7 @@ func (a *API) Cancel(ctx context.Context, agent, turn string) (Turn, error) {
 	return taskTurn(t), nil
 }
 
-// turn is the task as the commands read it.
+// taskTurn is the task as the commands read it.
 func taskTurn(t *a2a.Task) Turn {
 	turn := Turn{
 		ID:      string(t.ID),
@@ -186,8 +199,16 @@ func taskTurn(t *a2a.Task) Turn {
 		turn.Updated = *t.Status.Timestamp
 	}
 	add := func(from string, at time.Time, parts a2a.ContentParts) {
-		if text := partsText(parts); strings.TrimSpace(text) != "" {
-			turn.Messages = append(turn.Messages, Message{From: from, Time: at, Text: text})
+		message := Message{From: from, Time: at, Text: partsText(parts)}
+		if from == FromYou {
+			for _, part := range parts {
+				if part != nil && part.Filename != "" && (part.Raw() != nil || part.URL() != "") {
+					message.Files = append(message.Files, part.Filename)
+				}
+			}
+		}
+		if strings.TrimSpace(message.Text) != "" || len(message.Files) > 0 {
+			turn.Messages = append(turn.Messages, message)
 		}
 	}
 	for _, m := range t.History {

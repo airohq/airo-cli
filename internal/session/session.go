@@ -205,7 +205,7 @@ func view(ctx context.Context, out, errOut io.Writer, api *agent.API, o options,
 			} else {
 				fmt.Fprintf(out, "\n%s, %s\n", who, m.Time.Local().Format(timeLayout))
 			}
-			for _, line := range strings.Split(strings.TrimRight(m.Text, "\r\n"), "\n") {
+			for _, line := range strings.Split(strings.TrimRight(m.Transcript(), "\r\n"), "\n") {
 				fmt.Fprintln(out, strings.TrimRight("  "+line, " \r"))
 			}
 		}

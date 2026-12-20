@@ -831,9 +831,12 @@ type wireMessage struct {
 
 // wirePart is a part's text, or its data. A part with a file has neither.
 type wirePart struct {
-	Text     string         `json:"text,omitempty"`
-	Data     any            `json:"data,omitempty"`
-	Metadata map[string]any `json:"metadata,omitempty"`
+	Raw       []byte         `json:"raw,omitempty"`
+	Filename  string         `json:"filename,omitempty"`
+	MediaType string         `json:"mediaType,omitempty"`
+	Text      string         `json:"text,omitempty"`
+	Data      any            `json:"data,omitempty"`
+	Metadata  map[string]any `json:"metadata,omitempty"`
 }
 
 type wireTask struct {

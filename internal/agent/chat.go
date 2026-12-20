@@ -43,6 +43,7 @@ const (
 
 // chatOptions are the flags of airo chat.
 type chatOptions struct {
+	files  []string
 	agent  string
 	cont   bool
 	resume string
@@ -59,6 +60,10 @@ arrives. Without a prompt, on a terminal, it is a conversation: Enter sends
 a prompt of the same session, Ctrl-J adds a new line, and Ctrl-D leaves on
 an empty prompt. You can draft the next prompt while the agent works.
 
+Use --file for each local file to send with the first prompt.
+In interactive chat, Ctrl-V pastes files or images. Type or drop a path on
+its own last line and press Ctrl-F to attach it.
+
 The prompt starts a new session. The session stays in the cluster, and
 --continue or --resume sends the next prompt to it. In the terminal chat,
 Esc stops the turn, and Ctrl-C twice detaches: the agent works on in the
@@ -67,6 +72,7 @@ cluster. Plain output uses one Ctrl-C to detach.
 Without --agent, airo takes the project's only agent, then the one with the
 annotation ` + defaultAnnotation + `: "true", then asks.`,
 		Example: `  airo chat "Why does the build fail?"      # a new session
+  airo chat --file build.log "Explain the failure"
   airo chat -c "Fix it."                    # the same session
   airo chat -a reviewer                     # a conversation with one agent
   airo chat -r SESSION "And the tests?"     # a session by its ID`,
@@ -78,6 +84,7 @@ annotation ` + defaultAnnotation + `: "true", then asks.`,
 			return runChat(ctx, cmd, flags, o, strings.Join(args, " "))
 		},
 	}
+	cmd.Flags().StringArrayVar(&o.files, "file", nil, "attach a local file to the first prompt (repeatable)")
 	cmd.Flags().StringVarP(&o.agent, "agent", "a", "", "name of the Agent to talk to (default: the project's only one, or its default)")
 	cmd.Flags().BoolVarP(&o.cont, "continue", "c", false, "continue your last session with the agent from this machine")
 	cmd.Flags().StringVarP(&o.resume, "resume", "r", "", "continue the session with this ID")
@@ -90,6 +97,10 @@ annotation ` + defaultAnnotation + `: "true", then asks.`,
 // runChat is airo chat [PROMPT]: one prompt, or a conversation on a
 // terminal.
 func runChat(ctx context.Context, cmd *cobra.Command, flags *genericclioptions.ConfigFlags, o chatOptions, prompt string) (err error) {
+	files, err := readAttachments(o.files)
+	if err != nil {
+		return err
+	}
 	cfg, err := flags.ToRESTConfig()
 	if err != nil {
 		return err
@@ -199,11 +210,11 @@ func runChat(ctx context.Context, cmd *cobra.Command, flags *genericclioptions.C
 	switch {
 	case ui.Chat(cmd.InOrStdin(), s.out, s.errOut):
 		s.details = func(ctx context.Context) chatDetails { return readChatDetails(ctx, c, ns, agent) }
-		return s.chat(ctx, cmd.InOrStdin(), prompt)
+		return s.chat(ctx, cmd.InOrStdin(), prompt, files...)
 	case prompt != "":
-		return s.once(ctx, prompt)
+		return s.once(ctx, prompt, files...)
 	case terminal:
-		return s.converse(ctx, in)
+		return s.converse(ctx, in, files...)
 	case ui.IsTerminal(cmd.InOrStdin()):
 		return errors.New("no prompt: pass one as the argument or on standard input")
 	}
@@ -215,7 +226,7 @@ func runChat(ctx context.Context, cmd *cobra.Command, flags *genericclioptions.C
 	if strings.TrimSpace(string(data)) == "" {
 		return errors.New("no prompt: pass one as the argument or on standard input")
 	}
-	return s.once(ctx, string(data))
+	return s.once(ctx, string(data), files...)
 }
 
 // A pipe can stay open after the Agent disappears. Let the command exit
@@ -355,7 +366,7 @@ func (e *taskError) Error() string {
 }
 
 // turn sends one prompt and prints the answer as it arrives.
-func (s *session) turn(ctx context.Context, prompt string) error {
+func (s *session) turn(ctx context.Context, prompt string, files ...attachment) error {
 	if s.beforeTurn != nil {
 		if err := s.beforeTurn(ctx); err != nil {
 			if ctx.Err() != nil && !isAgentChange(err) {
@@ -376,7 +387,7 @@ func (s *session) turn(ctx context.Context, prompt string) error {
 	if p == nil {
 		p = &plainPrinter{out: s.out, errOut: s.errOut}
 	}
-	err := s.api.send(ctx, s.ns, s.agent, s.id, prompt, func(e event) bool {
+	err := s.api.send(ctx, s.ns, s.agent, s.id, prompt, files, func(e event) bool {
 		if s.observe != nil {
 			s.observe(e)
 		}
@@ -464,8 +475,8 @@ func ended(state string) bool {
 }
 
 // once sends one prompt and says how to go on.
-func (s *session) once(ctx context.Context, prompt string) error {
-	err := s.turn(ctx, prompt)
+func (s *session) once(ctx context.Context, prompt string, files ...attachment) error {
+	err := s.turn(ctx, prompt, files...)
 	if cause := context.Cause(ctx); isAgentChange(cause) {
 		return cause
 	}
@@ -479,7 +490,7 @@ func (s *session) once(ctx context.Context, prompt string) error {
 
 // converse sends each line the person types as a prompt of one session,
 // until the input ends.
-func (s *session) converse(ctx context.Context, in *lines) error {
+func (s *session) converse(ctx context.Context, in *lines, files ...attachment) error {
 	if s.id == "" {
 		fmt.Fprintf(s.errOut, "A new session with agent %s. Ctrl-D ends the conversation, and the session stays.\n", s.agent)
 	} else {
@@ -491,6 +502,9 @@ func (s *session) converse(ctx context.Context, in *lines) error {
 		if err := writeHistory(turns, s.out, s.errOut, nil); err != nil {
 			return err
 		}
+	}
+	if len(files) > 0 {
+		fmt.Fprintln(s.errOut, "Attached:", fileLabels(files))
 	}
 	for {
 		fmt.Fprint(s.errOut, "> ")
@@ -510,7 +524,8 @@ func (s *session) converse(ctx context.Context, in *lines) error {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		err = s.turn(ctx, line)
+		err = s.turn(ctx, line, files...)
+		files = nil
 		if cause := context.Cause(ctx); isAgentChange(cause) {
 			return cause
 		}

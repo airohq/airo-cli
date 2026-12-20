@@ -517,6 +517,23 @@ airo chat -a reviewer -r 7c9e6679-7425-40de-944b-e07fc1f90ae7
 | `-a`, `--agent` | see below | The Agent's name |
 | `-c`, `--continue` | off | Send the prompt to your last session with the agent |
 | `-r`, `--resume` | none | Send the prompt to the session with this ID |
+| `--file PATH` | none | Attach a local file to the first prompt. Repeat for more files |
+
+**Files travel with one prompt.** The CLI sends each file's contents, name
+and media type. The CLI holds the files and the encoded request in memory,
+so large attachments can exhaust available memory. The platform or agent
+may limit file sizes and formats.
+
+```sh
+airo chat --file report.pdf "Summarize this report"
+airo chat -c --file revision.pdf "What changed?"
+airo chat -r SESSION --file old.yaml --file new.yaml "Compare these settings"
+```
+
+With no prompt on a terminal, `--file` queues the file until you send your
+first message. In the styled chat, check the names above the input before
+pressing Enter. Recalling a prompt with Up restores only its text.
+Saved conversations show attachment names when the agent returns them.
 
 If an answer contains malformed JSON, chat stops reading the stream.
 Use `airo session view` with the session ID to check how the turn ended.
@@ -626,6 +643,9 @@ when the command exits, not after every turn.
 | --- | --- |
 | Enter | Sends the prompt |
 | Shift-Enter or Ctrl-J | Adds a new line; use Ctrl-J when your terminal cannot distinguish Shift-Enter |
+| Ctrl-V | Pastes copied files, a screenshot or text. Linux needs `wl-paste` on Wayland or `xclip` on X11 |
+| Ctrl-F | Attaches the path on the last line of the prompt. Type it or drag a file there first |
+| Backspace | Removes the last attachment when the input is empty |
 | Up, Down | Recalls sent prompts; Down past the newest restores your draft |
 | Esc | Asks the agent to stop the current turn; the session stays open |
 | Ctrl-C | Clears an idle draft; on an empty prompt or during a turn, explains how to leave |

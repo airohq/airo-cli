@@ -20,7 +20,7 @@ func testChat(t *testing.T) (*chatModel, *[]string) {
 	t.Cleanup(cancel)
 	m := newChatModel(ctx, make(chan tea.Msg, 32), &bytes.Buffer{}, &bytes.Buffer{}, "")
 	var prompts []string
-	m.run = func(_ context.Context, prompt string) { prompts = append(prompts, prompt) }
+	m.run = func(_ context.Context, prompt string, _ []attachment) { prompts = append(prompts, prompt) }
 	m.cancel = func(context.Context, string) (string, error) { return stateCanceled, nil }
 	return m, &prompts
 }
@@ -151,7 +151,7 @@ func TestChatParsesThemeRepliesAlongsideTyping(t *testing.T) {
 		p := tea.NewProgram(m, tea.WithInput(strings.NewReader(input)), tea.WithOutput(&output),
 			tea.WithContext(ctx), tea.WithoutRenderer(), tea.WithoutSignalHandler(), tea.WithColorProfile(colorprofile.TrueColor))
 		var sent string
-		m.run = func(_ context.Context, prompt string) {
+		m.run = func(_ context.Context, prompt string, _ []attachment) {
 			sent = prompt
 			go p.Quit()
 		}
