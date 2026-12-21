@@ -1710,7 +1710,7 @@ for its headers. airo then records nothing and updates nothing on a switch.
 
 Required capabilities: credentials
 
-Run `airo credentialrequest list` in the selected tenant, then `airo credentialrequest setup acme-example`. Check the tenant and destination before filling in the requested fields. Passwords and keys stay hidden as you type. Repeat the command to rotate the credentials.
+Run `airo credentialrequest list` in the selected tenant, then `airo credentialrequest setup acme-example`. Check the tenant and destination before filling in the requested fields. Passwords and keys stay hidden as you type or paste: each character shows as a star, so you can see that the value arrived and how long it is. Repeat the command to rotate the credentials.
 
 For automation, pass `--from-stdin` and pipe a JSON object of field names and string values from your secret manager. The command replaces all requested fields together.
 

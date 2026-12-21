@@ -64,14 +64,22 @@ func TestQuestionUsesChatAccent(t *testing.T) {
 	}
 }
 
-func TestSecretNeverAppearsInQuestion(t *testing.T) {
+func TestSecretShowsAsStars(t *testing.T) {
 	q := &question{label: "Key", input: textinput.New()}
-	q.input.EchoMode = textinput.EchoNone
-	q.input.SetValue("sample-value")
+	q.input.EchoMode = textinput.EchoPassword
+	q.input.Focus()
+	q.Update(tea.PasteMsg{Content: "sample-välue"})
+	if q.input.Value() != "sample-välue" {
+		t.Fatalf("value = %q", q.input.Value())
+	}
 	for _, answered := range []bool{false, true} {
 		q.answered = answered
-		if strings.Contains(q.View().Content, "sample-value") {
+		view := q.View().Content
+		if strings.Contains(view, "sample") {
 			t.Fatal("secret shown")
+		}
+		if strings.Count(view, "*") != 12 {
+			t.Errorf("answered %v: want 12 stars in %q", answered, view)
 		}
 	}
 }
