@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -279,6 +280,8 @@ func (w *Wizard) askWith(label, value string) (string, error) {
 }
 
 // Secret keeps the value out of both the live question and the final line.
+// Each character shows as a star, so that the person sees that a paste
+// arrived and how long it is.
 func (w *Wizard) Secret(label string) (string, error) {
 	return w.inputLine(label+" (hidden)", "", true)
 }
@@ -287,7 +290,7 @@ func (w *Wizard) inputLine(label, value string, secret bool) (string, error) {
 	w.begin()
 	m := &question{input: textinput.New(), label: label, palette: w.palette}
 	if secret {
-		m.input.EchoMode = textinput.EchoNone
+		m.input.EchoMode = textinput.EchoPassword
 	}
 	m.input.Prompt = ""
 	m.input.SetValue(value)
@@ -340,8 +343,8 @@ func (q *question) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (q *question) View() tea.View {
 	prefix := q.palette.Styles().Accent.Render("?") + " " + q.label + " › "
-	if q.input.EchoMode == textinput.EchoNone {
-		return tea.NewView(prefix)
+	if q.answered && q.input.EchoMode == textinput.EchoPassword {
+		return tea.NewView(prefix + strings.Repeat(string(q.input.EchoCharacter), utf8.RuneCountInString(q.input.Value())))
 	}
 	if q.answered {
 		return tea.NewView(prefix + ui.Text(q.input.Value()))
